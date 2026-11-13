@@ -1,4 +1,4 @@
-name: Binance AI Signal Bot
+name: Binance & Gate AI Signal Bot
 
 on:
   schedule:
@@ -11,6 +11,7 @@ permissions:
 jobs:
   run-bot:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -24,6 +25,7 @@ jobs:
         run: pip install requests
 
       - name: Run Signal Bot
+        timeout-minutes: 15
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           CHAT_ID: ${{ secrets.CHAT_ID }}
