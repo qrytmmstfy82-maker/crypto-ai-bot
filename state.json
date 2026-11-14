@@ -1,13 +1,11 @@
 {
  "evaluated_candle": {
   "DGAI": 1794632400000,
-  "GRAM": 1794646800000,
+  "GRAM": 1794650400000,
   "HYPE": 1794636000000,
   "MSTRB": 1794646800000,
   "SOXSB": 1794603600000,
   "TRX": 1794636000000
  },
- "last_signal_time": {
-  "DGAI": 1794638811
- }
+ "last_signal_time": {}
 }
