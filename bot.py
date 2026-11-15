@@ -26,6 +26,8 @@ import xml.etree.ElementTree as ET
 from email.utils import parsedate_to_datetime
 
 import requests
+from requests.adapters import HTTPAdapter
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 
 # ============================================================
 #                  الإعدادات (عدّلها من هنا)
@@ -68,8 +70,10 @@ BINANCE_BASES = [
     "https://api.binance.com",           # احتياطي
 ]
 GATE_BASES = ["https://api.gateio.ws/api/v4"]
-MIN_QUOTE_VOLUME = {"Binance": 8_000_000, "Gate.io": 3_000_000}   # أقل سيولة يومية بالدولار
-REQUEST_DELAY = 0.12             # أقل فاصل بين طلبات المنصات (ثانية)
+MIN_QUOTE_VOLUME = {"Binance": 500_000, "Gate.io": 500_000}   # أقل سيولة يومية (24س) بالدولار: يستبعد الميتة فقط
+MAX_UNIVERSE = 300               # أقصى عدد عملات للفحص الفني في الدورة (الأعلى سيولة أولاً)
+FETCH_WORKERS = 8                # خيوط جلب شموع 1h بالتوازي (معدل الطلبات محكوم بـ REQUEST_DELAY)
+REQUEST_DELAY = 0.12             # أقل فاصل بين أي طلبين للمنصات (ثانية) ≈ 8 طلبات/ثانية كحد أقصى
 REQUEST_TIMEOUT = 12
 COOLDOWN_SECONDS = 4 * 60 * 60   # منع تكرار الإشارة المعتمدة لنفس العملة
 
@@ -132,12 +136,14 @@ log = logging.getLogger("signal-bot")
 
 session = requests.Session()
 session.headers.update({"User-Agent": "Mozilla/5.0 (signal-bot)"})
+session.mount("https://", HTTPAdapter(pool_connections=4, pool_maxsize=FETCH_WORKERS * 2))
 
 # ذاكرة منع التكرار (المفتاح = رمز العملة الأساسي مثل BTC، بغض النظر عن المنصة)
 last_signal_time = {}    # {base: timestamp} للإشارات المعتمدة
 evaluated_candle = {}    # {base: open_time_ms لآخر شمعة 1h تم تقييمها}
 
 _last_request_at = 0.0
+_throttle_lock = threading.Lock()
 _last_gemini_at = 0.0
 _dead_models = set()
 _fng_cache = {"t": 0.0, "data": None}
@@ -213,11 +219,13 @@ def save_state():
 #  طبقة الشبكة
 # ------------------------------------------------------------
 def _throttle():
+    """يضمن فاصلاً أدنى بين أي طلبين حتى مع تعدد الخيوط."""
     global _last_request_at
-    wait = REQUEST_DELAY - (time.time() - _last_request_at)
-    if wait > 0:
-        time.sleep(wait)
-    _last_request_at = time.time()
+    with _throttle_lock:
+        wait = REQUEST_DELAY - (time.time() - _last_request_at)
+        if wait > 0:
+            time.sleep(wait)
+        _last_request_at = time.time()
 
 
 def api_get(bases, path, params=None, retries=3):
@@ -407,7 +415,8 @@ def get_gate_markets():
 
 
 def build_universe():
-    """يدمج المنصتين: عملة واحدة لكل رمز (الأعلى سيولة أولاً) مع فلتر منع المطاردة على 24 ساعة."""
+    """أي عملة USDT مدرجة على Binance أو Gate.io (لا يُشترط الاثنان معاً). الدمج عند وجودها على المنصتين:
+    عملة واحدة تُحلَّل على الأعلى سيولة. الترتيب حسب السيولة ثم اقتطاع أعلى MAX_UNIVERSE."""
     binance = get_binance_markets()
     gate = get_gate_markets()
     log.info("الأسواق المجلوبة: Binance=%s | Gate.io=%s", len(binance), len(gate))
@@ -428,7 +437,12 @@ def build_universe():
         universe.append({"base": base, "venues": venues,
                          "total_volume": sum(v["quoteVolume"] for v in venues)})
     universe.sort(key=lambda c: c["total_volume"], reverse=True)
+    total = len(universe)
+    universe = universe[:MAX_UNIVERSE]
+    n_b = sum(1 for c in universe if c["venues"][0]["name"] == "Binance")
     log.info("استبعاد مطاردة (>+%s%% في 24س): %s عملة", MAX_CHANGE_24H_PCT, len(chased - set(merged)))
+    log.info("مؤهلة (سيولة >= %s$): %s | المأخوذة للفحص: %s (الأعلى سيولة على Binance=%s | على Gate.io=%s)",
+             f"{min(MIN_QUOTE_VOLUME.values()):,}", total, len(universe), n_b, len(universe) - n_b)
     return universe
 
 
@@ -1144,11 +1158,20 @@ def signal_rank(info, spike, cand):
     return min(spike["ratio"], 5.0) * 8 + tight + low_pos + rsi_mid + liq * 5
 
 
+def fetch_main_candles(cand):
+    """يجلب شموع 1h من أول منصة تنجح (الأعلى سيولة أولاً). يُنفَّذ داخل خيط."""
+    for v in cand["venues"]:
+        c1 = fetch_candles(v, TF_MAIN)
+        if c1 is not None:
+            return v, c1
+    return None, None
+
+
 def scan_once():
     cleanup_cooldown()
     universe = build_universe()
     both = sum(1 for c in universe if len(c["venues"]) > 1)
-    log.info("عدد العملات المؤهلة بعد الدمج وفلتر المطاردة: %s (منها %s على المنصتين معاً)", len(universe), both)
+    log.info("عدد العملات للفحص: %s (منها %s على المنصتين معاً)", len(universe), both)
     expected_ts = latest_closed_open_ms(TF_MAIN)
 
     # ===== المرحلة 1: فحص التجميع المبكر بدون Gemini (الأعلى سيولة أولاً) =====
@@ -1159,70 +1182,83 @@ def scan_once():
     def reject(reason):
         stats[reason] = stats.get(reason, 0) + 1
 
-    for cand in universe:
-        if time.time() - RUN_START > SCAN_PHASE_BUDGET:
-            log.warning("انتهت ميزانية الفحص الفني (%s ث) - تم فحص %s من %s عملة", SCAN_PHASE_BUDGET, scanned, len(universe))
-            break
-        base = cand["base"]
-        scanned += 1
-        try:
-            if in_cooldown(base):
-                continue
-            if evaluated_candle.get(base) == expected_ts:
-                continue   # تم تقييم شمعة الساعة الحالية مسبقاً
+    todo = [c for c in universe
+            if not in_cooldown(c["base"]) and evaluated_candle.get(c["base"]) != expected_ts]
+    log.info("للفحص الفني: %s عملة (بعد استبعاد الكولداون والمقيَّمة في هذه الساعة)", len(todo))
 
-            venue, c1 = None, None
-            for v in cand["venues"]:
-                c1 = fetch_candles(v, TF_MAIN)
-                if c1 is not None:
-                    venue = v
-                    break
-            if c1 is None:
+    # جلب شموع 1h بالتوازي (يُعالَج بالترتيب نفسه: الأعلى سيولة أولاً)
+    pool = ThreadPoolExecutor(max_workers=FETCH_WORKERS)
+    futures = [(cand, pool.submit(fetch_main_candles, cand)) for cand in todo]
+    try:
+        for cand, fut in futures:
+            remaining = SCAN_PHASE_BUDGET - (time.time() - RUN_START)
+            if remaining <= 0:
+                log.warning("انتهت ميزانية الفحص الفني (%s ث) - تم فحص %s من %s عملة", SCAN_PHASE_BUDGET, scanned, len(todo))
+                break
+            base = cand["base"]
+            try:
+                venue, c1 = fut.result(timeout=remaining)
+            except FutureTimeout:
+                log.warning("انتهت ميزانية الفحص الفني (%s ث) - تم فحص %s من %s عملة", SCAN_PHASE_BUDGET, scanned, len(todo))
+                break
+            except Exception as e:
+                log.error("خطأ أثناء جلب %s: %s", base, e)
+                scanned += 1
                 reject("no_data")
                 continue
-            candle_ts = c1["ts"][-1]
-            if evaluated_candle.get(base) == candle_ts:
-                continue
-
-            # 1h: منع المطاردة + RSI + EMA + انضغاط
-            info, why = check_1h(c1, venue["last"], venue["percentage"])
-            if info is None:
-                reject(why)
-                continue
-
-            # 4h: انضغاط
-            c4 = fetch_candles(venue, TF_HIGH)
-            if c4 is None:
-                reject("no_data")
-                continue
-            comp4 = compression_info(c4, ACC_4H_RANGE_CANDLES, ACC_4H_MAX_RANGE_PCT, 1, venue["last"])
-            if comp4 is None or not comp4["ok"]:
-                reject("compression_4h")
-                continue
-
-            # دخول سيولة مبكر: على 1h أو 15m
-            spike, spike_tf, c15 = info["spike_1h"], TF_MAIN, None
-            if spike is None:
-                c15 = fetch_candles(venue, TF_LOW)
-                if c15 is None:
+            scanned += 1
+            try:
+                if c1 is None:
                     reject("no_data")
                     continue
-                spike, spike_tf = find_volume_spike(c15, SPIKE_LOOKBACK_15M), TF_LOW
-                if spike is None:
-                    reject("no_volume_spike")
+                candle_ts = c1["ts"][-1]
+                if evaluated_candle.get(base) == candle_ts:
                     continue
 
-            # تأكيد بالسعر اللحظي
-            price = get_live_price(venue) or venue["last"]
-            info, why = check_1h(c1, price, venue["percentage"])
-            if info is None:
-                reject(why)
-                continue
-            found.append({"cand": cand, "venue": venue, "c1": c1, "c4": c4, "c15": c15, "comp4": comp4,
-                           "spike": spike, "spike_tf": spike_tf, "candle_ts": candle_ts,
-                           "price": price, "info": info, "rank": signal_rank(info, spike, cand)})
-        except Exception as e:
-            log.error("خطأ أثناء فحص %s: %s", base, e)
+                # 1h: منع المطاردة + RSI + EMA + انضغاط
+                info, why = check_1h(c1, venue["last"], venue["percentage"])
+                if info is None:
+                    reject(why)
+                    continue
+
+                # 4h: انضغاط
+                c4 = fetch_candles(venue, TF_HIGH)
+                if c4 is None:
+                    reject("no_data")
+                    continue
+                comp4 = compression_info(c4, ACC_4H_RANGE_CANDLES, ACC_4H_MAX_RANGE_PCT, 1, venue["last"])
+                if comp4 is None or not comp4["ok"]:
+                    reject("compression_4h")
+                    continue
+
+                # دخول سيولة مبكر: على 1h أو 15m
+                spike, spike_tf, c15 = info["spike_1h"], TF_MAIN, None
+                if spike is None:
+                    c15 = fetch_candles(venue, TF_LOW)
+                    if c15 is None:
+                        reject("no_data")
+                        continue
+                    spike, spike_tf = find_volume_spike(c15, SPIKE_LOOKBACK_15M), TF_LOW
+                    if spike is None:
+                        reject("no_volume_spike")
+                        continue
+
+                # تأكيد بالسعر اللحظي
+                price = get_live_price(venue) or venue["last"]
+                info, why = check_1h(c1, price, venue["percentage"])
+                if info is None:
+                    reject(why)
+                    continue
+                found.append({"cand": cand, "venue": venue, "c1": c1, "c4": c4, "c15": c15, "comp4": comp4,
+                               "spike": spike, "spike_tf": spike_tf, "candle_ts": candle_ts,
+                               "price": price, "info": info, "rank": signal_rank(info, spike, cand)})
+            except Exception as e:
+                log.error("خطأ أثناء فحص %s: %s", base, e)
+    finally:
+        try:
+            pool.shutdown(wait=False, cancel_futures=True)
+        except TypeError:
+            pool.shutdown(wait=False)
 
     if stats:
         log.info("أسباب الاستبعاد: %s", " | ".join(f"{k}={v}" for k, v in sorted(stats.items(), key=lambda kv: -kv[1])))
