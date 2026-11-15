@@ -3,7 +3,7 @@
 بوت إشارات Spot (أزواج USDT) على Binance + Gate.io - إشارات فقط بدون تداول آلي.
 ملف واحد | مكتبة requests فقط (بدون ccxt وبدون pandas) | جاهز لـ GitHub Actions (دورة واحدة ثم ينتهي)
 
-المراحل:
+المراحل (إجمالي الوقت <= 4.5 دقيقة مع قاطع أمان عند 5 دقائق):
   1) جلب أزواج USDT من Binance و Gate.io، استبعاد المستقرة/الأسهم، دمج العملة المكررة (الأعلى سيولة للتحليل)
   2) فحص فريم 1h بشروط مرنة (زخم صاعد / ارتداد من قاع)
   3) عند التحقق: سحب 4h و 15m + الخوف والطمع + أخبار RSS ثم تقييم Gemini (1-10) مع مناطق الدخول والأهداف والوقف
@@ -13,6 +13,8 @@
 
 import os
 import re
+import math
+import threading
 import time
 import html
 import json
@@ -40,8 +42,16 @@ EVALUATED_KEEP_SECONDS = 3 * 24 * 3600   # مدة الاحتفاظ بسجل ال
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "").strip() or "gemini-3.5-flash"   # يمكن تغييره من متغير بيئة بدون تعديل الكود
 GEMINI_FALLBACK_MODELS = ["gemini-3-flash-preview", "gemini-2.5-pro"]   # تُجرَّب تلقائياً فقط عند 404
 MIN_AI_SCORE = 6                 # أقل تقييم مقبول من الذكاء الاصطناعي (من 10)
-MAX_AI_CALLS_PER_SCAN = 15       # حد أقصى لطلبات Gemini في كل دورة فحص
-GEMINI_MIN_INTERVAL = 6.5        # أقل فاصل بين طلبات Gemini (ثانية)
+MAX_AI_CALLS_PER_SCAN = 5        # أفضل 5 عملات فقط (حسب قوة الإشارة والسيولة) تُرسل إلى Gemini في الدورة
+GEMINI_MIN_INTERVAL = 12.5       # أقل فاصل بين طلبات Gemini (ثانية) ≈ 4.8 طلب/دقيقة لتفادي 429
+GEMINI_TIMEOUT = 25              # مهلة الطلب الواحد (ثانية)
+GEMINI_RATE_LIMIT_WAIT = 20      # الانتظار قبل المحاولة الوحيدة بعد خطأ 429
+
+# ---- الميزانية الزمنية للتشغيل (GitHub Actions) ----
+TOTAL_TIME_BUDGET = 270          # أقصى وقت للدورة (4.5 دقيقة)
+SCAN_PHASE_BUDGET = 140          # أقصى وقت للفحص الفني قبل الانتقال لمرحلة الذكاء الاصطناعي
+MIN_TIME_FOR_AI_CALL = 30        # لا يبدأ تقييماً جديداً إذا بقي أقل من هذا الوقت
+HARD_KILL_SECONDS = 300          # قاطع أمان: حفظ state.json وإنهاء التشغيل فوراً بعد 5 دقائق
 
 # ---- الفريمات ----
 TF_MAIN = "1h"                   # الفريم الأساسي للإشارة
@@ -60,7 +70,7 @@ GATE_BASES = ["https://api.gateio.ws/api/v4"]
 # أقل سيولة يومية (بالدولار) لكل منصة - استبعاد السيولة الضعيفة جداً
 MIN_QUOTE_VOLUME = {"Binance": 8_000_000, "Gate.io": 3_000_000}
 REQUEST_DELAY = 0.12             # أقل فاصل بين طلبات المنصات (ثانية)
-REQUEST_TIMEOUT = 15
+REQUEST_TIMEOUT = 12
 COOLDOWN_SECONDS = 4 * 60 * 60   # منع تكرار الإشارة المعتمدة لنفس العملة
 
 # ---- المؤشرات ----
@@ -115,6 +125,15 @@ _last_request_at = 0.0
 _last_gemini_at = 0.0
 _dead_models = set()
 _fng_cache = {"t": 0.0, "data": None}
+_gemini_blocked = False      # يصبح True عند استمرار 429 على كل النماذج => لا طلبات Gemini لباقي الدورة
+_limited_models = set()      # نماذج ردّت بـ 429 مستمر في هذه الدورة
+
+RUN_START = time.time()
+
+
+def time_left():
+    """الوقت المتبقي من ميزانية الدورة (ثانية)."""
+    return TOTAL_TIME_BUDGET - (time.time() - RUN_START)
 
 
 # ------------------------------------------------------------
@@ -186,9 +205,11 @@ def _throttle():
 
 
 def api_get(bases, path, params=None, retries=3):
-    """طلب GET من منصة (قائمة روابط أساسية + احتياطية). يعيد None عند الفشل."""
+    """طلب GET من منصة (قائمة روابط أساسية + احتياطية). يعيد None عند الفشل أو نفاد الوقت."""
     for attempt in range(1, retries + 1):
         for base in bases:
+            if time_left() <= 0:
+                return None
             try:
                 _throttle()
                 r = session.get(base + path, params=params, timeout=REQUEST_TIMEOUT)
@@ -196,12 +217,11 @@ def api_get(bases, path, params=None, retries=3):
                 if code == 200:
                     return r.json()
                 if code in (429, 418):
-                    default = 30 if code == 429 else 120
                     try:
-                        wait = int(r.headers.get("Retry-After", default))
+                        wait = int(r.headers.get("Retry-After", 20))
                     except ValueError:
-                        wait = default
-                    wait = min(wait, 120)
+                        wait = 20
+                    wait = max(0, min(wait, 30, time_left()))
                     log.warning("حد الطلبات (HTTP %s) من %s. انتظار %ss", code, base, wait)
                     time.sleep(wait)
                     break
@@ -212,12 +232,14 @@ def api_get(bases, path, params=None, retries=3):
                 log.warning("خطأ اتصال مع %s: %s", base, type(e).__name__)
             except Exception as e:
                 log.error("خطأ غير متوقع في الطلب: %s", e)
-        time.sleep(2 * attempt)
+        time.sleep(max(0, min(2 * attempt, time_left())))
     return None
 
 
 def net_get_json(url, params=None, retries=2, timeout=15):
     for attempt in range(1, retries + 1):
+        if time_left() <= 0:
+            return None
         try:
             r = session.get(url, params=params, timeout=timeout)
             if r.status_code == 200:
@@ -227,7 +249,7 @@ def net_get_json(url, params=None, retries=2, timeout=15):
             log.warning("خطأ اتصال (%s): %s", url.split("/")[2], type(e).__name__)
         except Exception as e:
             log.error("خطأ غير متوقع: %s", e)
-        time.sleep(2 * attempt)
+        time.sleep(max(0, min(2 * attempt, time_left())))
     return None
 
 
@@ -536,16 +558,17 @@ def tf_summary(c, price, extras=False):
 #  السوق والأخبار
 # ------------------------------------------------------------
 def get_fng():
-    """مؤشر الخوف والطمع (alternative.me) مع كاش 30 دقيقة."""
-    if _fng_cache["data"] and time.time() - _fng_cache["t"] < 1800:
+    """مؤشر الخوف والطمع (alternative.me): كاش 30 دقيقة، وعند الفشل إعادة المحاولة بعد 5 دقائق فقط."""
+    if time.time() - _fng_cache["t"] < 1800:
         return _fng_cache["data"]
-    data = net_get_json("https://api.alternative.me/fng/", {"limit": 1})
+    data = net_get_json("https://api.alternative.me/fng/", {"limit": 1}, retries=1, timeout=8)
     try:
         d = data["data"][0]
         res = {"value": int(d["value"]), "classification": d["value_classification"]}
         _fng_cache.update(t=time.time(), data=res)
         return res
     except (TypeError, KeyError, IndexError, ValueError):
+        _fng_cache["t"] = time.time() - 1500
         return _fng_cache["data"]
 
 
@@ -588,22 +611,23 @@ def _parse_rss(content, source):
 
 
 def fetch_rss_news():
-    if _rss_cache["items"] and time.time() - _rss_cache["t"] < 900:
+    """أحدث الأخبار من RSS (كاش 15 دقيقة، ويُخزَّن الفشل أيضاً حتى لا يتكرر في نفس الدورة)."""
+    if _rss_cache["t"] and time.time() - _rss_cache["t"] < 900:
         return _rss_cache["items"]
     items = []
     for source, url in RSS_FEEDS:
-        for attempt in (1, 2):
-            try:
-                r = session.get(url, headers=RSS_HEADERS, timeout=15)
-                if r.status_code == 200 and len(r.content) < 5_000_000:
-                    items += _parse_rss(r.content, source)
-                    break
+        if time_left() < 20:
+            break
+        try:
+            r = session.get(url, headers=RSS_HEADERS, timeout=10)
+            if r.status_code == 200 and len(r.content) < 5_000_000:
+                items += _parse_rss(r.content, source)
+            else:
                 log.warning("RSS %s: HTTP %s", source, r.status_code)
-            except (requests.RequestException, ET.ParseError) as e:
-                log.warning("RSS %s: %s", source, type(e).__name__)
-            except Exception as e:
-                log.error("خطأ غير متوقع في RSS %s: %s", source, e)
-            time.sleep(2)
+        except (requests.RequestException, ET.ParseError) as e:
+            log.warning("RSS %s: %s", source, type(e).__name__)
+        except Exception as e:
+            log.error("خطأ غير متوقع في RSS %s: %s", source, e)
     seen, unique = set(), []
     for it in sorted(items, key=lambda x: x["ts"], reverse=True):
         key = it["title"].lower()
@@ -611,8 +635,7 @@ def fetch_rss_news():
             continue
         seen.add(key)
         unique.append(it)
-    if unique:
-        _rss_cache.update(t=time.time(), items=unique)
+    _rss_cache.update(t=time.time(), items=unique or _rss_cache["items"])
     return _rss_cache["items"]
 
 
@@ -739,10 +762,13 @@ def parse_ai_json(data):
 
 
 def ask_gemini(pack):
-    """يرسل الحزمة إلى Gemini ويعيد dict النتيجة أو None عند الفشل."""
-    global _last_gemini_at
+    """يرسل الحزمة إلى Gemini ويعيد dict النتيجة أو None.
+    عند 429: محاولة واحدة فقط بعد 20 ثانية، ثم النموذج الاحتياطي، وإذا استمر يُوقَف Gemini لباقي الدورة."""
+    global _last_gemini_at, _gemini_blocked
     if not GEMINI_API_KEY:
         log.error("GEMINI_API_KEY غير مضبوط - لا يمكن التقييم بالذكاء الاصطناعي.")
+        return None
+    if _gemini_blocked:
         return None
     headers = {"x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json"}
     prompt = build_prompt(pack)
@@ -753,51 +779,77 @@ def ask_gemini(pack):
         "responseSchema": GEMINI_SCHEMA,
     }
     simple_cfg = {"maxOutputTokens": 8192, "responseMimeType": "application/json"}
-    models = [m for m in [GEMINI_MODEL] + GEMINI_FALLBACK_MODELS if m not in _dead_models]
+    models = [m for m in [GEMINI_MODEL] + GEMINI_FALLBACK_MODELS
+              if m not in _dead_models and m not in _limited_models]
 
-    for model in models:
+    for idx, model in enumerate(models):
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-        model_missing = False
+        max_attempts = 2 if idx == 0 else 1   # الأساسي: محاولة + واحدة بعد انتظار، الاحتياطي: محاولة واحدة
+        stop_model = False
         for cfg in (full_cfg, simple_cfg):
             body = {
                 "systemInstruction": {"parts": [{"text": GEMINI_SYSTEM}]},
                 "contents": [{"role": "user", "parts": [{"text": prompt}]}],
                 "generationConfig": cfg,
             }
-            for attempt in range(1, 4):
+            attempt = 0
+            while attempt < max_attempts:
+                attempt += 1
+                if time_left() < MIN_TIME_FOR_AI_CALL:
+                    log.warning("الوقت المتبقي لا يكفي - إيقاف Gemini لباقي الدورة.")
+                    _gemini_blocked = True
+                    return None
                 wait = GEMINI_MIN_INTERVAL - (time.time() - _last_gemini_at)
                 if wait > 0:
-                    time.sleep(wait)
+                    time.sleep(min(wait, max(0, time_left() - MIN_TIME_FOR_AI_CALL)))
                 _last_gemini_at = time.time()
                 try:
-                    r = requests.post(url, headers=headers, json=body, timeout=60)
+                    r = requests.post(url, headers=headers, json=body, timeout=GEMINI_TIMEOUT)
                 except requests.RequestException as e:
-                    log.warning("خطأ اتصال مع Gemini: %s", type(e).__name__)
-                    time.sleep(3 * attempt)
+                    log.warning("خطأ اتصال مع Gemini (%s): %s", model, type(e).__name__)
                     continue
                 code = r.status_code
                 if code == 200:
                     res = parse_ai_json(r.json())
                     if res:
                         return res
-                    break
+                    break   # رد غير صالح: جرّب الإعداد المبسّط
                 if code == 404:
                     log.warning("النموذج %s غير متاح (404): %s", model, r.text[:150])
                     _dead_models.add(model)
                     _last_gemini_at = 0.0   # لا انتظار قبل تجربة النموذج التالي
-                    model_missing = True
+                    stop_model = True
                     break
-                if code in (429, 500, 503):
-                    log.warning("Gemini HTTP %s - إعادة المحاولة", code)
-                    time.sleep(15 * attempt)
-                    continue
+                if code == 429:
+                    if attempt < max_attempts:
+                        log.warning("Gemini 429 على %s - محاولة واحدة بعد %s ثانية", model, GEMINI_RATE_LIMIT_WAIT)
+                        time.sleep(min(GEMINI_RATE_LIMIT_WAIT, max(0, time_left() - MIN_TIME_FOR_AI_CALL)))
+                        continue
+                    log.warning("Gemini 429 مستمر على %s", model)
+                    _limited_models.add(model)
+                    _last_gemini_at = 0.0
+                    stop_model = True
+                    break
+                if code in (500, 503):
+                    if attempt < max_attempts:
+                        log.warning("Gemini HTTP %s على %s - محاولة واحدة بعد 5 ثوانٍ", code, model)
+                        time.sleep(5)
+                        continue
+                    log.warning("Gemini HTTP %s مستمر على %s", code, model)
+                    stop_model = True
+                    break
                 if code == 400:
                     log.warning("Gemini HTTP 400: %s", r.text[:200])
-                    break
-                log.error("Gemini HTTP %s: %s", code, r.text[:200])
+                    break   # جرّب الإعداد المبسّط
+                log.error("Gemini HTTP %s: %s", code, r.text[:200])   # 401/403... مشكلة مفتاح/صلاحيات
+                _gemini_blocked = True
                 return None
-            if model_missing:
+            if stop_model:
                 break
+    if not [m for m in [GEMINI_MODEL] + GEMINI_FALLBACK_MODELS
+            if m not in _dead_models and m not in _limited_models]:
+        log.warning("لا يوجد نموذج Gemini متاح الآن - إيقاف التقييم لباقي الدورة.")
+        _gemini_blocked = True
     return None
 
 
@@ -999,16 +1051,31 @@ def cleanup_cooldown():
         del last_signal_time[s]
 
 
+def signal_rank(sig_type, info, cand):
+    """درجة ترتيب الإشارة الأولية: قوة السيولة والجسم + نوع الإشارة + سيولة العملة."""
+    liq = max(0.0, min(math.log10(max(cand["total_volume"], 1.0)) - 6.0, 3.0))   # 1M→0 ... 1B→3
+    return (min(info["vol_ratio"], 4.0) * 10
+            + max(0.0, min(info["body_ratio"], 1.0)) * 20
+            + (15 if sig_type == "momentum" else 0)
+            + liq * 5)
+
+
 def scan_once():
     cleanup_cooldown()
     universe = build_universe()
     both = sum(1 for c in universe if len(c["venues"]) > 1)
     log.info("عدد العملات المؤهلة بعد الدمج: %s (منها %s على المنصتين معاً)", len(universe), both)
     expected_ts = latest_closed_open_ms(TF_MAIN)
-    ai_calls = sent = rejected = 0
 
+    # ===== المرحلة 1: فحص فني سريع بدون Gemini (الأعلى سيولة أولاً) =====
+    found = []
+    scanned = 0
     for cand in universe:
+        if time.time() - RUN_START > SCAN_PHASE_BUDGET:
+            log.warning("انتهت ميزانية الفحص الفني (%s ث) - تم فحص %s من %s عملة", SCAN_PHASE_BUDGET, scanned, len(universe))
+            break
         base = cand["base"]
+        scanned += 1
         try:
             if in_cooldown(base):
                 continue
@@ -1030,16 +1097,45 @@ def scan_once():
             info, signals = analyze(c1, venue["last"])
             if not signals:
                 continue
-
             price = get_live_price(venue) or venue["last"]
             info, signals = analyze(c1, price)
             if not signals:
                 continue
             sig_type = signals[0]   # الأولوية للزخم ثم الارتداد
+            found.append({"cand": cand, "venue": venue, "c1": c1, "candle_ts": candle_ts,
+                           "price": price, "info": info, "sig": sig_type,
+                           "rank": signal_rank(sig_type, info, cand)})
+        except Exception as e:
+            log.error("خطأ أثناء فحص %s: %s", base, e)
 
-            if ai_calls >= MAX_AI_CALLS_PER_SCAN:
-                log.info("تم بلوغ حد طلبات Gemini (%s) - تأجيل %s", MAX_AI_CALLS_PER_SCAN, base)
+    found.sort(key=lambda f: f["rank"], reverse=True)
+    selected = found[:MAX_AI_CALLS_PER_SCAN]
+    deferred = [f["cand"]["base"] for f in found[MAX_AI_CALLS_PER_SCAN:]]
+    log.info("إشارات أولية: %s | سيُقيَّم أفضل %s فقط بالذكاء الاصطناعي (الوقت المنقضي %.0f ث)",
+             len(found), len(selected), time.time() - RUN_START)
+    if selected:
+        log.info("المختارة: %s", ", ".join(f"{f['cand']['base']}({f['rank']:.0f})" for f in selected))
+    if deferred:
+        log.info("مؤجلة للتشغيل القادم: %s", ", ".join(deferred))
+
+    # ===== المرحلة 2: تقييم Gemini للأفضل فقط =====
+    ai_calls = sent = rejected = 0
+    for item in selected:
+        cand, venue, c1 = item["cand"], item["venue"], item["c1"]
+        base = cand["base"]
+        if _gemini_blocked:
+            log.warning("Gemini متوقف لباقي الدورة - تأجيل بقية العملات وحفظ الحالة.")
+            break
+        if time_left() < MIN_TIME_FOR_AI_CALL + 10:
+            log.warning("الوقت المتبقي (%.0f ث) لا يكفي لتقييم جديد - إنهاء الدورة.", time_left())
+            break
+        try:
+            price = get_live_price(venue) or item["price"]
+            info, signals = analyze(c1, price)
+            if not signals:
+                log.info("زالت إشارة %s بعد تحديث السعر - تخطي.", base)
                 continue
+            sig_type = signals[0]
 
             c4 = fetch_candles(venue, TF_HIGH)
             c15 = fetch_candles(venue, TF_LOW)
@@ -1051,15 +1147,14 @@ def scan_once():
             news = get_news(base)
             pack = build_pack(sig_type, cand, venue, price, info, c1, c4, c15, fng, news)
 
-            log.info("إشارة أولية %s على %s (%s) - تقييم الذكاء الاصطناعي",
-                     sig_type, base, " + ".join(v["name"] for v in cand["venues"]))
+            log.info("تقييم %s (%s) - %s", base, " + ".join(v["name"] for v in cand["venues"]), sig_type)
             ai_calls += 1
             verdict = ask_gemini(pack)
             if verdict is None:
-                log.warning("لم يصل تقييم من Gemini لـ %s - ستُعاد المحاولة لاحقاً", base)
+                log.warning("لم يصل تقييم من Gemini لـ %s - ستُعاد المحاولة في التشغيل القادم", base)
                 continue
 
-            evaluated_candle[base] = candle_ts
+            evaluated_candle[base] = item["candle_ts"]
             save_state()
 
             if verdict["decision"] != "APPROVE" or verdict["score"] < MIN_AI_SCORE:
@@ -1086,12 +1181,25 @@ def scan_once():
             log.error("خطأ أثناء معالجة %s: %s", base, e)
             continue
 
-    log.info("انتهى الفحص - طلبات Gemini: %s | مرفوضة: %s | مرسلة: %s", ai_calls, rejected, sent)
+    log.info("انتهى الفحص - طلبات Gemini: %s | مرفوضة: %s | مرسلة: %s | الوقت %.0f ث",
+             ai_calls, rejected, sent, time.time() - RUN_START)
+
+
+def _watchdog():
+    """قاطع الأمان: إذا تجاوز التشغيل HARD_KILL_SECONDS يحفظ الحالة وينهي فوراً (رمز نجاح ليُحفظ state.json)."""
+    log.error("تجاوز التشغيل %s ثانية - حفظ الحالة وإنهاء فوري.", HARD_KILL_SECONDS)
+    try:
+        save_state()
+    finally:
+        os._exit(0)
 
 
 def main():
-    log.info("تشغيل دورة فحص واحدة | Binance + Gate.io | الفريم: %s (+%s,%s) | حد القبول: %s/10",
-             TF_MAIN, TF_HIGH, TF_LOW, MIN_AI_SCORE)
+    watchdog = threading.Timer(HARD_KILL_SECONDS, _watchdog)
+    watchdog.daemon = True
+    watchdog.start()
+    log.info("تشغيل دورة فحص واحدة | Binance + Gate.io | الفريم: %s (+%s,%s) | حد القبول: %s/10 | ميزانية %s ث",
+             TF_MAIN, TF_HIGH, TF_LOW, MIN_AI_SCORE, TOTAL_TIME_BUDGET)
     if not telegram_configured():
         log.warning("تنبيه: TELEGRAM_TOKEN / CHAT_ID غير مضبوطين - ستُطبع الإشارات على الشاشة فقط.")
     if not GEMINI_API_KEY:
@@ -1103,7 +1211,8 @@ def main():
         log.error("خطأ في دورة الفحص: %s", e)
     finally:
         save_state()
-    log.info("انتهى التشغيل.")
+        watchdog.cancel()
+    log.info("انتهى التشغيل (%.0f ثانية).", time.time() - RUN_START)
 
 
 if __name__ == "__main__":
