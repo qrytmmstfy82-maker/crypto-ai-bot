@@ -70,8 +70,8 @@ BINANCE_BASES = [
     "https://api.binance.com",           # احتياطي
 ]
 GATE_BASES = ["https://api.gateio.ws/api/v4"]
-MIN_QUOTE_VOLUME = {"Binance": 500_000, "Gate.io": 500_000}   # أقل سيولة يومية (24س) بالدولار: يستبعد الميتة فقط
-MAX_UNIVERSE = 300               # أقصى عدد عملات للفحص الفني في الدورة (الأعلى سيولة أولاً)
+MIN_QUOTE_VOLUME = 500_000       # أقل سيولة يومية (24س) بالدولار لاستبعاد الميتة فقط (أو dict لكل منصة: {"Binance": ..., "Gate.io": ...})
+MAX_UNIVERSE = None              # None = بلا حد: فحص كل العملات المؤهلة (ضع رقماً مثل 300 إن أردت اقتطاعاً)
 FETCH_WORKERS = 8                # خيوط جلب شموع 1h بالتوازي (معدل الطلبات محكوم بـ REQUEST_DELAY)
 REQUEST_DELAY = 0.12             # أقل فاصل بين أي طلبين للمنصات (ثانية) ≈ 8 طلبات/ثانية كحد أقصى
 REQUEST_TIMEOUT = 12
@@ -141,6 +141,7 @@ session.mount("https://", HTTPAdapter(pool_connections=4, pool_maxsize=FETCH_WOR
 # ذاكرة منع التكرار (المفتاح = رمز العملة الأساسي مثل BTC، بغض النظر عن المنصة)
 last_signal_time = {}    # {base: timestamp} للإشارات المعتمدة
 evaluated_candle = {}    # {base: open_time_ms لآخر شمعة 1h تم تقييمها}
+pending_scan = []        # عملات لم يصلها الفحص بسبب ميزانية الوقت: تُفحص أولاً في التشغيل التالي
 
 _last_request_at = 0.0
 _throttle_lock = threading.Lock()
@@ -186,7 +187,9 @@ def load_state():
             continue
         if now * 1000 - ts < EVALUATED_KEEP_SECONDS * 1000:
             evaluated_candle[sym] = ts
-    log.info("تم تحميل الحالة: كولداون %s | شموع مقيَّمة %s", len(last_signal_time), len(evaluated_candle))
+    pending_scan[:] = [b for b in (data.get("pending_scan") or []) if isinstance(b, str)][:3000]
+    log.info("تم تحميل الحالة: كولداون %s | شموع مقيَّمة %s | فحص مؤجل %s",
+             len(last_signal_time), len(evaluated_candle), len(pending_scan))
 
 
 def save_state():
@@ -199,6 +202,7 @@ def save_state():
         data = {
             "last_signal_time": {k: int(v) for k, v in last_signal_time.items()},
             "evaluated_candle": dict(evaluated_candle),
+            "pending_scan": list(pending_scan)[:3000],
         }
         new_text = json.dumps(data, ensure_ascii=False, indent=1, sort_keys=True) + "\n"
         try:
@@ -415,8 +419,8 @@ def get_gate_markets():
 
 
 def build_universe():
-    """أي عملة USDT مدرجة على Binance أو Gate.io (لا يُشترط الاثنان معاً). الدمج عند وجودها على المنصتين:
-    عملة واحدة تُحلَّل على الأعلى سيولة. الترتيب حسب السيولة ثم اقتطاع أعلى MAX_UNIVERSE."""
+    """كل عملات USDT المدرجة على Binance أو Gate.io بسيولة >= MIN_QUOTE_VOLUME (لا يُشترط الاثنان معاً).
+    الموجودة على المنصتين تُدمج في سجل واحد يُحلَّل على الأعلى سيولة. الترتيب حسب السيولة، بلا اقتطاع إلا إذا حُدد MAX_UNIVERSE."""
     binance = get_binance_markets()
     gate = get_gate_markets()
     log.info("الأسواق المجلوبة: Binance=%s | Gate.io=%s", len(binance), len(gate))
@@ -425,7 +429,8 @@ def build_universe():
     for m in binance + gate:
         if is_excluded(m["base"], m["last"], m["high"], m["low"]):
             continue
-        if m["quoteVolume"] < MIN_QUOTE_VOLUME.get(m["name"], 0):
+        min_vol = MIN_QUOTE_VOLUME.get(m["name"], 0) if isinstance(MIN_QUOTE_VOLUME, dict) else MIN_QUOTE_VOLUME
+        if m["quoteVolume"] < min_vol:
             continue
         if m["percentage"] > MAX_CHANGE_24H_PCT:   # منع المطاردة: ارتفعت أكثر من +3% في 24 ساعة
             chased.add(m["base"])
@@ -438,11 +443,13 @@ def build_universe():
                          "total_volume": sum(v["quoteVolume"] for v in venues)})
     universe.sort(key=lambda c: c["total_volume"], reverse=True)
     total = len(universe)
-    universe = universe[:MAX_UNIVERSE]
+    if MAX_UNIVERSE:
+        universe = universe[:MAX_UNIVERSE]
     n_b = sum(1 for c in universe if c["venues"][0]["name"] == "Binance")
+    min_show = min(MIN_QUOTE_VOLUME.values()) if isinstance(MIN_QUOTE_VOLUME, dict) else MIN_QUOTE_VOLUME
     log.info("استبعاد مطاردة (>+%s%% في 24س): %s عملة", MAX_CHANGE_24H_PCT, len(chased - set(merged)))
     log.info("مؤهلة (سيولة >= %s$): %s | المأخوذة للفحص: %s (الأعلى سيولة على Binance=%s | على Gate.io=%s)",
-             f"{min(MIN_QUOTE_VOLUME.values()):,}", total, len(universe), n_b, len(universe) - n_b)
+             f"{min_show:,}", total, len(universe), n_b, len(universe) - n_b)
     return universe
 
 
@@ -1172,6 +1179,10 @@ def scan_once():
     universe = build_universe()
     both = sum(1 for c in universe if len(c["venues"]) > 1)
     log.info("عدد العملات للفحص: %s (منها %s على المنصتين معاً)", len(universe), both)
+    if pending_scan:   # ما لم يُفحص في التشغيل السابق بسبب الوقت يأتي أولاً (الترتيب ثابت: السيولة داخل كل مجموعة)
+        pset = set(pending_scan)
+        universe.sort(key=lambda c: c["base"] not in pset)
+        log.info("أولوية للفحص المؤجل من التشغيل السابق: %s عملة", sum(1 for c in universe if c["base"] in pset))
     expected_ts = latest_closed_open_ms(TF_MAIN)
 
     # ===== المرحلة 1: فحص التجميع المبكر بدون Gemini (الأعلى سيولة أولاً) =====
@@ -1259,6 +1270,11 @@ def scan_once():
             pool.shutdown(wait=False, cancel_futures=True)
         except TypeError:
             pool.shutdown(wait=False)
+
+    left = [c["base"] for c in todo[scanned:]]
+    pending_scan[:] = left
+    if left:
+        log.warning("لم يُفحص %s عملة (الأقل أولوية) بسبب ميزانية الوقت - ستُفحص أولاً في التشغيل القادم.", len(left))
 
     if stats:
         log.info("أسباب الاستبعاد: %s", " | ".join(f"{k}={v}" for k, v in sorted(stats.items(), key=lambda kv: -kv[1])))
