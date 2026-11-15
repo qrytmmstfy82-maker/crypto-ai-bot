@@ -28,5 +28,6 @@
   "XRP": 1794711600000,
   "牛来": 1794711600000
  },
- "last_signal_time": {}
+ "last_signal_time": {},
+ "pending_scan": []
 }
