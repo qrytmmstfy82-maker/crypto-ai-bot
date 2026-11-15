@@ -37,8 +37,8 @@ STATE_FILE = os.environ.get("STATE_FILE") or os.path.join(
 EVALUATED_KEEP_SECONDS = 3 * 24 * 3600   # مدة الاحتفاظ بسجل الشموع المقيَّمة
 
 # ---- الذكاء الاصطناعي ----
-GEMINI_MODEL = "gemini-2.5-flash"
-GEMINI_FALLBACK_MODELS = ["gemini-3.5-flash", "gemini-3-flash-preview"]   # تُجرَّب تلقائياً فقط عند 404
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "").strip() or "gemini-3.5-flash"   # يمكن تغييره من متغير بيئة بدون تعديل الكود
+GEMINI_FALLBACK_MODELS = ["gemini-3-flash-preview", "gemini-2.5-pro"]   # تُجرَّب تلقائياً فقط عند 404
 MIN_AI_SCORE = 6                 # أقل تقييم مقبول من الذكاء الاصطناعي (من 10)
 MAX_AI_CALLS_PER_SCAN = 15       # حد أقصى لطلبات Gemini في كل دورة فحص
 GEMINI_MIN_INTERVAL = 6.5        # أقل فاصل بين طلبات Gemini (ثانية)
@@ -784,6 +784,7 @@ def ask_gemini(pack):
                 if code == 404:
                     log.warning("النموذج %s غير متاح (404): %s", model, r.text[:150])
                     _dead_models.add(model)
+                    _last_gemini_at = 0.0   # لا انتظار قبل تجربة النموذج التالي
                     model_missing = True
                     break
                 if code in (429, 500, 503):
