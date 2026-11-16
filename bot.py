@@ -2,7 +2,7 @@
 """
 بوت الذكاء الاصطناعي المستقل ذاتي التفكير والتعلم (Autonomous Self-Thinking & Self-Learning AI Agent)
 - بيانات سوق خام فقط (سيولة >= 500,000$) على Binance و Gate.io بدون استراتيجيات مكتوبة مسبقاً.
-- يفكر Gemini بحرية تامة، يبتكر قواعده الخاصة، ويراجع نتائج قراراته السابقة ليطور نفسه في state.json.
+- يكتشف نماذج Gemini المتاحة تلقائياً في مفتاحك، يفكر بحرية، ويراجع نتائج قراراته السابقة في state.json.
 - إرسال التوصيات المعتمدة عبر تليجرام فقط (يدعم تعدد CHAT_ID للزملاء).
 """
 
@@ -31,8 +31,13 @@ STATE_FILE = os.environ.get("STATE_FILE") or os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "state.json")
 
 # ---- الذكاء الاصطناعي ----
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "").strip() or "gemini-2.5-flash"
-GEMINI_FALLBACK_MODELS = ["gemini-2.5-flash-lite", "gemini-2.5-pro"]
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "").strip() or "gemini-3.5-flash"
+GEMINI_FALLBACK_MODELS = [
+    "gemini-3-flash-preview",
+    "gemini-3.1-flash-lite-preview",
+    "gemini-3.1-pro-preview",
+    "gemini-3-pro-preview",
+]
 MIN_AI_SCORE = 7                 # لا يرسل إلا الفرص التي يقتنع بها بقوة (7/10 فأكثر)
 BATCH_SIZE = 10                  # 10 عملات في كل طلب لتقليل عدد الطلبات وتجنب الحظر
 MAX_BATCHES_PER_SCAN = 2         # دفعتان فقط = 20 عملة كاملة في طلبين سريعين
@@ -80,13 +85,14 @@ session.mount("https://", HTTPAdapter(pool_connections=4, pool_maxsize=FETCH_WOR
 last_signal_time = {}
 pending_scan = []
 ai_notes = "لا توجد ملاحظات سابقة بعد. هذه أول دورة تفكير وتعلم."
-past_decisions = []              # سجل القرارات السابقة لمقارنتها بالسوق الفعلي
+past_decisions = []
 
 _last_request_at = 0.0
 _throttle_lock = threading.Lock()
 _last_gemini_at = 0.0
 _dead_models = set()
 _limited_models = set()
+_discovered_models = None
 _gemini_blocked = False
 _fng_cache = {"t": 0.0, "data": None}
 _rss_cache = {"t": 0.0, "items": []}
@@ -335,7 +341,6 @@ def fetch_general_news():
 #  مراجعة نتائج القرارات السابقة (التعلم الذاتي)
 # ------------------------------------------------------------
 def evaluate_past_decisions(live_prices):
-    """يحسب الأداء الفعلي في السوق للقرارات التي اتخذها البوت سابقاً."""
     if not past_decisions:
         return []
     report = []
@@ -362,8 +367,43 @@ def evaluate_past_decisions(live_prices):
 
 
 # ------------------------------------------------------------
-#  عقل الذكاء الاصطناعي الحر (Gemini)
+#  اكتشاف النماذج المتاحة وعقل الذكاء الاصطناعي الحر (Gemini)
 # ------------------------------------------------------------
+def discover_available_models():
+    """يجلب قائمة النماذج الفعلية المتاحة لمفتاح API حتى لا يحدث خطأ 404 أبداً."""
+    global _discovered_models
+    if _discovered_models is not None:
+        return _discovered_models
+
+    preferred = [GEMINI_MODEL] + GEMINI_FALLBACK_MODELS
+    try:
+        r = requests.get(
+            "https://generativelanguage.googleapis.com/v1beta/models",
+            headers={"x-goog-api-key": GEMINI_API_KEY},
+            timeout=15,
+        )
+        if r.status_code == 200:
+            available = []
+            for m in r.json().get("models") or []:
+                methods = m.get("supportedGenerationMethods") or []
+                name = (m.get("name") or "").replace("models/", "")
+                if "generateContent" in methods and "gemini" in name and "embedding" not in name and "image" not in name and "tts" not in name:
+                    available.append(name)
+            if available:
+                # ترتيب النماذج المتاحة بحيث تأتي النماذج المفضلة أولاً ثم Flash ثم البقية
+                ordered = [m for m in preferred if m in available]
+                flash_others = [m for m in available if m not in ordered and "flash" in m]
+                rest = [m for m in available if m not in ordered and m not in flash_others]
+                _discovered_models = (ordered + flash_others + rest)[:5]
+                log.info("النماذج المتاحة في حسابك: %s", ", ".join(_discovered_models))
+                return _discovered_models
+    except Exception as e:
+        log.warning("تعذر جلب قائمة النماذج تلقائياً: %s", type(e).__name__)
+
+    _discovered_models = preferred
+    return _discovered_models
+
+
 GEMINI_SYSTEM = (
     "أنت عقل ذكاء اصطناعي مستقل ذاتي التفكير والتعلم في أسواق العملات الرقمية (Spot). "
     "لم تُفرض عليك أي استراتيجية مسبقة. مهمتك أن تقرأ بيانات السوق الخام ونتائج قراراتك السابقة، "
@@ -436,8 +476,8 @@ def ask_gemini_autonomous(batch_data, past_report, fng, news):
         "responseMimeType": "application/json",
         "responseSchema": GEMINI_SCHEMA,
     }
-    models = [m for m in [GEMINI_MODEL] + GEMINI_FALLBACK_MODELS
-              if m not in _dead_models and m not in _limited_models]
+    all_models = discover_available_models()
+    models = [m for m in all_models if m not in _dead_models and m not in _limited_models]
 
     for idx, model in enumerate(models):
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
@@ -482,8 +522,7 @@ def ask_gemini_autonomous(batch_data, past_report, fng, news):
                 log.warning("خطأ أثناء استدعاء %s: %s", model, type(e).__name__)
                 break
 
-    if not [m for m in [GEMINI_MODEL] + GEMINI_FALLBACK_MODELS
-            if m not in _dead_models and m not in _limited_models]:
+    if not [m for m in all_models if m not in _dead_models and m not in _limited_models]:
         log.warning("تم استنفاد نماذج Gemini المتاحة لهذه الدورة.")
         _gemini_blocked = True
     return None
