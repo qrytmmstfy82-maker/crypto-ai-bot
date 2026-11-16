@@ -15,7 +15,6 @@ import json
 import logging
 from datetime import datetime, timezone
 import xml.etree.ElementTree as ET
-from email.utils import parsedate_to_datetime
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -33,12 +32,12 @@ STATE_FILE = os.environ.get("STATE_FILE") or os.path.join(
 
 # ---- الذكاء الاصطناعي ----
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "").strip() or "gemini-2.5-flash"
-GEMINI_FALLBACK_MODELS = ["gemini-2.5-pro", "gemini-2.0-flash"]
+GEMINI_FALLBACK_MODELS = ["gemini-2.5-flash-lite", "gemini-2.5-pro"]
 MIN_AI_SCORE = 7                 # لا يرسل إلا الفرص التي يقتنع بها بقوة (7/10 فأكثر)
-BATCH_SIZE = 5                   # 5 عملات في كل طلب لتوفير الكوتة
-MAX_BATCHES_PER_SCAN = 5         # بحد أقصى 5 طلبات في الدورة (25 عملة)
+BATCH_SIZE = 10                  # 10 عملات في كل طلب لتقليل عدد الطلبات وتجنب الحظر
+MAX_BATCHES_PER_SCAN = 2         # دفعتان فقط = 20 عملة كاملة في طلبين سريعين
 GEMINI_MIN_INTERVAL = 12.5
-GEMINI_TIMEOUT = 35
+GEMINI_TIMEOUT = 40
 GEMINI_RATE_LIMIT_WAIT = 20
 
 # ---- الميزانية الزمنية ----
@@ -404,7 +403,10 @@ GEMINI_SCHEMA = {
 
 def ask_gemini_autonomous(batch_data, past_report, fng, news):
     global _last_gemini_at, _gemini_blocked
-    if not GEMINI_API_KEY or _gemini_blocked:
+    if not GEMINI_API_KEY:
+        log.error("GEMINI_API_KEY غير مضبوط!")
+        return None
+    if _gemini_blocked:
         return None
 
     payload_data = {
@@ -442,6 +444,7 @@ def ask_gemini_autonomous(batch_data, past_report, fng, news):
         max_attempts = 2 if idx == 0 else 1
         for attempt in range(1, max_attempts + 1):
             if time_left() < MIN_TIME_FOR_AI_CALL:
+                log.warning("انتهت الميزانية الزمنية قبل استكمال طلبات Gemini.")
                 _gemini_blocked = True
                 return None
             wait = GEMINI_MIN_INTERVAL - (time.time() - _last_gemini_at)
@@ -462,6 +465,7 @@ def ask_gemini_autonomous(batch_data, past_report, fng, news):
                     text = re.sub(r"^```(?:json)?|```$", "", text, flags=re.M).strip()
                     return json.loads(text)
                 if r.status_code == 404:
+                    log.warning("النموذج %s غير متاح (404) - الانتقال للاحتياطي.", model)
                     _dead_models.add(model)
                     break
                 if r.status_code == 429:
@@ -469,14 +473,18 @@ def ask_gemini_autonomous(batch_data, past_report, fng, news):
                         log.warning("Gemini 429 على %s - انتظار %ss", model, GEMINI_RATE_LIMIT_WAIT)
                         time.sleep(min(GEMINI_RATE_LIMIT_WAIT, max(0, time_left() - MIN_TIME_FOR_AI_CALL)))
                         continue
+                    log.warning("Gemini 429 مستمر على %s - الانتقال للنموذج الاحتياطي.", model)
                     _limited_models.add(model)
                     break
+                log.warning("رد غير متوقع من %s: HTTP %s - %s", model, r.status_code, r.text[:150])
+                break
             except Exception as e:
                 log.warning("خطأ أثناء استدعاء %s: %s", model, type(e).__name__)
                 break
 
     if not [m for m in [GEMINI_MODEL] + GEMINI_FALLBACK_MODELS
             if m not in _dead_models and m not in _limited_models]:
+        log.warning("تم استنفاد نماذج Gemini المتاحة لهذه الدورة.")
         _gemini_blocked = True
     return None
 
@@ -506,7 +514,7 @@ def fmt_money(v):
 
 def send_telegram(text):
     if not TELEGRAM_TOKEN or not CHAT_ID:
-        log.warning("بيانات تليجرام غير مضبوطة:\n%s", text)
+        log.warning("بيانات تيليجرام غير مضبوطة:\n%s", text)
         return False
     url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
     chat_ids = [cid.strip() for cid in CHAT_ID.split(",") if cid.strip()]
@@ -642,7 +650,7 @@ def scan_once():
         new_notes = (result.get("updated_ai_notes") or "").strip()
         if new_notes:
             ai_notes = new_notes
-            log.info("🧠 حدّث الذكاء الاصطناعي مفكرته الذاتية: %s", ai_notes[:180])
+            log.info("🧠 حدّث الذكاء الاصطناعي مفكرته الذاتية: %s", ai_notes)
 
         # فحص الفرص التي اعتمدها الذكاء الاصطناعي
         for opp in result.get("opportunities") or []:
