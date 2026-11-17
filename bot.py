@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 """
-بوت الذكاء الاصطناعي المستقل ذاتي التفكير والتعلم - الإصدار المطور (V2.1)
-- يجمع جميع فرص الدورة المعتمدة في رسالة واحدة منظمة على تليجرام لتقليل الإزعاج.
-- ترتيب ذكي للسوق بالكامل لاقتناص أنشط 20 عملة في السيولة والارتداد.
-- مؤشرات فنية محسوبة بدقة (RSI، الدعم والمقاومة، ضغط الشراء) على فريمات 15m و 1h و 4h.
-- نظام متابعة حي للصفقات المفتوحة يرسل تنبيهاً فورياً عند تحقيق الهدف أو ضرب وقف الخسارة.
-- يحافظ على ذاكرة state.json بالكامل مع الإبقاء على gemini-3.5-flash في طابور النماذج.
+بوت الذكاء الاصطناعي المستقل - الإصدار الثالث (V3: القوة النسبية والعملات الصاروخية)
+- يقارن أداء كل عملة بحركة البيتكوين (BTC/USDT) لاقتناص العملات التي تنفجر صعوداً عكس هبوط السوق.
+- يكتشف العملات ذات الزخم الصاروخي المبكر (انفجار فوليوم + صعود قوي) مع تجنب القمم المنتهية.
+- يجمع جميع فرص الدورة في رسالة واحدة منظمة على تليجرام.
+- يمنع تضارب أسعار العملات متشابهة الرموز بين Binance و Gate.io.
+- يحافظ على ذاكرة state.json بالكامل مع الإبقاء على gemini-3.5-flash.
 """
 
 import os
@@ -26,7 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 #                         الإعدادات
 # ============================================================
 TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN", "").strip()
-CHAT_ID = os.environ.get("CHAT_ID", "").strip()                 # يدعم رقم واحد أو عدة أرقام مفصولة بفاصلة
+CHAT_ID = os.environ.get("CHAT_ID", "").strip()
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 
 STATE_FILE = os.environ.get("STATE_FILE") or os.path.join(
@@ -41,9 +41,9 @@ GEMINI_FALLBACK_MODELS = [
 ]
 IGNORED_MODELS = {"gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash", "gemini-1.5-pro"}
 
-MIN_AI_SCORE = 7                 # الحد الأدنى لدرجة القناعة (7/10 فأكثر)
+MIN_AI_SCORE = 8                 # يركز على الصفقات عالية الجودة والقناعة (8/10 فأكثر)
 BATCH_SIZE = 10                  # 10 عملات في كل طلب
-MAX_BATCHES_PER_SCAN = 2         # دفعتان = أنشط 20 عملة في السوق
+MAX_BATCHES_PER_SCAN = 2         # دفعتان = أقوى 20 عملة صاعدة ونشطة في السوق
 GEMINI_MIN_INTERVAL = 6.0
 GEMINI_TIMEOUT = 25
 GEMINI_RATE_LIMIT_WAIT = 8
@@ -57,14 +57,14 @@ HARD_KILL_SECONDS = 280
 # ---- المنصات والبيانات ----
 BINANCE_BASES = ["https://data-api.binance.vision", "https://api.binance.com"]
 GATE_BASES = ["https://api.gateio.ws/api/v4"]
-MIN_QUOTE_VOLUME = 500_000       # الحد الأدنى للسيولة 500 ألف دولار
+MIN_QUOTE_VOLUME = 750_000       # رفع الحد الأدنى للسيولة إلى 750 ألف دولار لتجنب التلاعب
 FETCH_WORKERS = 8
 REQUEST_DELAY = 0.10
 REQUEST_TIMEOUT = 12
 COOLDOWN_SECONDS = 4 * 60 * 60
 MAX_DECISIONS_HISTORY = 30
-MAX_TRACKED_TRADES = 25          # الحد الأقصى للصفقات المفتوحة تحت المراقبة الحية
-TRADE_MONITOR_TTL = 48 * 3600    # مدة مراقبة الصفقة المفتوحة (48 ساعة)
+MAX_TRACKED_TRADES = 25
+TRADE_MONITOR_TTL = 48 * 3600
 
 EXCLUDED_BASES = {
     "XAUT", "PAXG", "GOOGLB", "SOXLB", "AAPLB", "TSLA", "NVDA", "AMZN", "MSFT",
@@ -166,7 +166,7 @@ def save_state():
 
 
 # ------------------------------------------------------------
-#  الشبكة وجلب بيانات السوق الخام والترتيب الذكي
+#  الشبكة والفرز الذكي للعملات الصاروخية والقوة النسبية
 # ------------------------------------------------------------
 def _throttle():
     global _last_request_at
@@ -207,17 +207,26 @@ def is_excluded(base, last, high, low):
         return False
 
 
-def compute_activity_score(venues, total_vol):
-    """ترتيب ذكي يقيس نشاط السيولة وموقع السعر من قاع الـ 24 ساعة."""
+def compute_rocket_score(venues, total_vol, btc_pct_24h):
+    """يقيس القوة الصاروخية والقوة النسبية مقابل البيتكوين."""
     v = venues[0]
     last, high, low = v["last"], v["high_24h"], v["low_24h"]
-    pct = abs(v["pct_24h"])
-    rng = (high - low) / low * 100 if low > 0 else 0
-    pos_from_low = (last - low) / (high - low) if high > low else 0.5
-    vol_score = min(total_vol / 5_000_000, 5.0)
-    move_score = min(rng / 4.0, 4.0) + min(pct / 5.0, 3.0)
-    bounce_bonus = 2.0 if (0.15 <= pos_from_low <= 0.65 and v["pct_24h"] > -12) else 0.0
-    return round(vol_score + move_score + bounce_bonus, 3)
+    pct_24h = v["pct_24h"]
+    rel_strength = pct_24h - btc_pct_24h  # التفوق على البيتكوين
+
+    # موقع السعر من نطاق الـ 24 ساعة (1.0 يعني قريب من القمة اليومية)
+    pos_in_range = (last - low) / (high - low) if high > low else 0.5
+    rng_pct = (high - low) / low * 100 if low > 0 else 0
+
+    # مكافأة العملات الصاعدة بقوة والمتفوقة على البيتكوين مع سيولة عالية
+    vol_score = min(total_vol / 4_000_000, 5.0)
+    rs_score = max(0.0, min(rel_strength / 3.0, 6.0))
+    momentum_bonus = 3.0 if (5.0 <= pct_24h <= 55.0 and pos_in_range >= 0.65) else 0.0
+    # خصم العملات التي انتهت موجتها وهبطت بشدة من قمتها اليومية
+    exhaustion_penalty = -3.0 if (pct_24h > 65.0 and pos_in_range < 0.55) else 0.0
+    range_score = min(rng_pct / 6.0, 3.0)
+
+    return round(vol_score + rs_score + momentum_bonus + range_score + exhaustion_penalty, 3)
 
 
 def get_all_markets():
@@ -225,6 +234,7 @@ def get_all_markets():
     g_raw = api_get(GATE_BASES, "/spot/tickers") or []
     merged = {}
     live_prices = {}
+    btc_ref = {"price": 0.0, "pct_24h": 0.0}
 
     for t in b_raw if isinstance(b_raw, list) else []:
         try:
@@ -235,12 +245,15 @@ def get_all_markets():
             last = float(t["lastPrice"])
             high, low = float(t["highPrice"]), float(t["lowPrice"])
             vol = float(t["quoteVolume"])
+            pct = float(t["priceChangePercent"])
             live_prices[base] = last
+            if base == "BTC":
+                btc_ref = {"price": last, "pct_24h": pct}
             if is_excluded(base, last, high, low) or vol < MIN_QUOTE_VOLUME:
                 continue
             merged.setdefault(base, []).append({
                 "name": "Binance", "pair": sym, "base": base,
-                "last": last, "pct_24h": float(t["priceChangePercent"]),
+                "last": last, "pct_24h": pct,
                 "vol_24h": vol, "high_24h": high, "low_24h": low,
             })
         except Exception:
@@ -256,18 +269,29 @@ def get_all_markets():
             high = float(t.get("high_24h") or last)
             low = float(t.get("low_24h") or last)
             vol = float(t.get("quote_volume") or 0)
+            pct = float(t.get("change_percentage") or 0)
             live_prices.setdefault(base, last)
+            if base == "BTC" and btc_ref["price"] == 0:
+                btc_ref = {"price": last, "pct_24h": pct}
             if is_excluded(base, last, high, low) or vol < MIN_QUOTE_VOLUME:
                 continue
+
+            # حماية ضد تضارب الرموز (مثل LIT): إذا اختلف السعر بين المنصتين بأكثر من 5% لا ندمجهما
+            if base in merged:
+                b_price = merged[base][0]["last"]
+                if b_price > 0 and abs(last - b_price) / b_price > 0.05:
+                    continue
+
             merged.setdefault(base, []).append({
                 "name": "Gate.io", "pair": pair, "base": base,
-                "last": last, "pct_24h": float(t.get("change_percentage") or 0),
+                "last": last, "pct_24h": pct,
                 "vol_24h": vol, "high_24h": high, "low_24h": low,
             })
         except Exception:
             continue
 
     universe = []
+    btc_pct = btc_ref["pct_24h"]
     for base, venues in merged.items():
         venues.sort(key=lambda v: v["vol_24h"], reverse=True)
         total_vol = sum(v["vol_24h"] for v in venues)
@@ -275,10 +299,11 @@ def get_all_markets():
             "base": base,
             "venues": venues,
             "total_vol": total_vol,
-            "activity_score": compute_activity_score(venues, total_vol),
+            "rel_strength_vs_btc_24h": round(venues[0]["pct_24h"] - btc_pct, 2),
+            "rocket_score": compute_rocket_score(venues, total_vol, btc_pct),
         })
-    universe.sort(key=lambda x: x["activity_score"], reverse=True)
-    return universe, live_prices
+    universe.sort(key=lambda x: x["rocket_score"], reverse=True)
+    return universe, live_prices, btc_ref
 
 
 # ------------------------------------------------------------
@@ -406,7 +431,6 @@ def fetch_general_news():
 #  نظام المتابعة الحية للصفقات (تحديث مجمّع في رسالة واحدة)
 # ------------------------------------------------------------
 def monitor_active_trades(live_prices):
-    """يتابع الصفقات المفتوحة، ويجمع أي تحديثات (TP1/TP2/SL) في رسالة واحدة."""
     if not active_trades:
         return
     now = time.time()
@@ -428,16 +452,16 @@ def monitor_active_trades(live_prices):
 
         if t2 > 0 and cur >= t2:
             alerts.append(
-                f"🏆 <b>{html.escape(sym)}/USDT — تحقق الهدف الثاني (TP2)</b>\n"
+                f"🚀🏆 <b>{html.escape(sym)}/USDT — تحقق الهدف الصاروخي (TP2)!</b>\n"
                 f"• الدخول: {fmt_price(entry)} ← الحالي: {fmt_price(cur)} (<b>{pnl_pct:+.2f}%</b>)"
             )
             tr["status"] = "HIT_TP2"
             closed = True
         elif t1 > 0 and cur >= t1 and not tr.get("tp1_notified"):
             alerts.append(
-                f"🎯 <b>{html.escape(sym)}/USDT — تحقق الهدف الأول (TP1)</b>\n"
+                f"🎯 <b>{html.escape(sym)}/USDT — تحقق هدف التأمين الأول (TP1)</b>\n"
                 f"• الدخول: {fmt_price(entry)} ← الحالي: {fmt_price(cur)} (<b>{pnl_pct:+.2f}%</b>)\n"
-                f"• <i>يُنصح بتأمين جزء من الربح ورفع وقف الخسارة.</i>"
+                f"• <i>أمّن جزءاً من الربح وارفع وقف الخسارة لنقطة الدخول لركوب باقي الموجة.</i>"
             )
             tr["tp1_notified"] = True
             tr["status"] = "HIT_TP1"
@@ -539,11 +563,11 @@ def discover_available_models():
 
 
 GEMINI_SYSTEM = (
-    "أنت عقل ذكاء اصطناعي مستقل ذاتي التفكير والتعلم في أسواق العملات الرقمية (Spot). "
-    "تم تزويدك بمؤشرات فنية دقيقة (RSI، مستويات الدعم والمقاومة الحقيقية، ونسبة ضغط المشترين) "
-    "عبر ثلاثة إطارات زمنية (15 دقيقة لتأكيد نقطة الدخول، 1 ساعة، و4 ساعات للاتجاه)، "
-    "بالإضافة إلى سجل نتائج صفقاتك الفعلية (HIT_TP1 / HIT_TP2 / HIT_SL). "
-    "فكر بحرية واستنتج القواعد الأنجح، وضع أهدافاً واقعية مبنية على مستويات المقاومة والدعم. "
+    "أنت عقل ذكاء اصطناعي خبير في اصطياد العملات ذات القوة النسبية العالية والانفجارات السعرية الصاعدة (Top Gainers & Momentum Breakouts) "
+    "في أسواق العملات الرقمية (Spot). "
+    "مهمتك أن تقارن أداء كل عملة بحركة البيتكوين المرجعية، وتكتشف العملات التي تنفجر صعوداً بسيولة حقيقية وضغط شراء مؤسسي "
+    "عكس تيار السوق أو في بداية موجة صعود قوية، مع تجنب العملات التي انتهى صعودها وبدأت بالتصريف. "
+    "ضع دائماً هدفاً أولاً قريباً للتأمين السريع، وهدفاً ثانياً طموحاً لركوب الموجة الصاروخية، مع وقف خسارة محكم. "
     "أرجع JSON صالحاً فقط."
 )
 
@@ -576,7 +600,7 @@ GEMINI_SCHEMA = {
 }
 
 
-def ask_gemini_autonomous(batch_data, past_report, fng, news):
+def ask_gemini_autonomous(batch_data, past_report, fng, news, btc_ref):
     global _last_gemini_at, _gemini_blocked
     if not GEMINI_API_KEY:
         log.error("GEMINI_API_KEY غير مضبوط!")
@@ -586,24 +610,24 @@ def ask_gemini_autonomous(batch_data, past_report, fng, news):
 
     payload_data = {
         "current_time_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"),
+        "btc_market_benchmark": btc_ref,
         "your_previous_self_notes": ai_notes,
         "actual_outcomes_of_your_past_decisions": past_report if past_report else "لا توجد قرارات سابقة بعد",
         "market_sentiment_fng": fng,
         "latest_crypto_headlines": news,
-        "top_active_market_candidates": batch_data,
+        "top_rocket_and_relative_strength_candidates": batch_data,
     }
 
     prompt = (
-        "أمامك أنشط العملات في السوق مزودة بالمؤشرات الفنية (RSI، الدعم والمقاومة، ضغط الشراء) على فريمات 15m و 1h و 4h، "
-        "مع النتائج الفعلية لصفقاتك السابقة ومفكرتك الذاتية:\n\n"
+        "أمامك أقوى العملات صعوداً ونشاطاً في السوق مقارنة بالبيتكوين (btc_market_benchmark)، "
+        "مزودة بالمؤشرات الفنية (RSI، الدعم والمقاومة، ضغط الشراء) على فريمات 15m و 1h و 4h:\n\n"
         + json.dumps(payload_data, ensure_ascii=False)
         + "\n\nالمطلوب منك:\n"
-        "1. راجع نتائج صفقاتك السابقة (خاصة HIT_TP1 و HIT_TP2 مقابل HIT_SL) وقارنها بمفكرتك السابقة.\n"
-        "2. حلل المؤشرات الفنية عبر الفريمات الثلاثة (استخدم 15m للتأكد من جودة نقطة الدخول وقربها من الدعم وعدم وجود تشبع شرائي).\n"
-        "3. اكتب في (updated_ai_notes) خلاصة ما تعلمته وقواعدك الاستراتيجية المحدثة لنفسك (بالعربية، بحد أقصى 600 حرف).\n"
-        f"4. في (opportunities): إذا وجدت فرصة تقتنع بها بقوة (confidence_score >= {MIN_AI_SCORE}) "
-        "اجعل approve = true، وحدد أهدافاً واقعية تحترم مستويات المقاومة القريبة ووقف خسارة يحترم الدعم. "
-        "وإذا لم تقتنع بأي عملة اجعل approve = false أو اترك القائمة فارغة."
+        "1. قارن قوة كل عملة بالبيتكوين (Relative Strength) واختر فقط العملات التي لا تزال في بداية أو منتصف موجة صعود حقيقية مدعومة بالفوليوم وضغط الشراء، واستبعد العملات التي تشبعت وبدأت بالتصريف.\n"
+        "2. راجع نتائج صفقاتك السابقة واستفد منها في تطوير قواعدك.\n"
+        "3. اكتب في (updated_ai_notes) خلاصة قواعدك المحدثة لاصطياد العملات الصاروخية بأمان (بالعربية، بحد أقصى 600 حرف).\n"
+        f"4. في (opportunities): اعتمد فقط الفرص عالية القناعة (confidence_score >= {MIN_AI_SCORE}) واجعل approve = true. "
+        "حدد هدفاً أولاً (target_1) قريباً لتأمين الربح، وهدفاً ثانياً (target_2) ممتداً لركوب الموجة الصاروخية، ووقف خسارة (stop_loss) أسفل الدعم القريب."
     )
 
     headers = {"x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json"}
@@ -712,7 +736,6 @@ def send_telegram(text):
     if not TELEGRAM_TOKEN or not CHAT_ID:
         log.warning("بيانات تيليجرام غير مضبوطة:\n%s", text)
         return False
-    # تقسيم آمن فقط إذا تجاوزت الرسالة حد تيليجرام الأقصى (4000 حرف)
     if len(text) <= 4000:
         return _post_telegram_chunk(text)
 
@@ -739,28 +762,30 @@ def format_single_opportunity_block(index, item):
     pct = lambda x: ((float(x) - price) / price * 100) if price > 0 else 0
     names = " + ".join(v["name"] for v in coin_info["venues"])
     vols = " | ".join(f"{v['name']}: {fmt_money(v['vol_24h'])}" for v in coin_info["venues"])
+    rs = coin_info.get("rel_strength_vs_btc_24h", 0)
     t1, t2, sl = opp.get("target_1", 0), opp.get("target_2", 0), opp.get("stop_loss", 0)
 
     return (
-        f"<b>{index}) 💎 {html.escape(coin_info['base'])}/USDT</b> | ⭐ القناعة: <b>{opp.get('confidence_score')}/10</b>\n"
-        f"💡 <b>الاستراتيجية:</b> {html.escape(str(opp.get('own_strategy_name', '')))}\n"
+        f"<b>{index}) 🚀 {html.escape(coin_info['base'])}/USDT</b> | ⭐ القناعة: <b>{opp.get('confidence_score')}/10</b>\n"
+        f"⚡ <b>تفوق على BTC (24س):</b> <b>{rs:+.1f}%</b> | 💡 {html.escape(str(opp.get('own_strategy_name', '')))}\n"
         f"🏦 <b>المنصة:</b> {html.escape(names)} | 💧 {html.escape(vols)}\n"
         f"💵 <b>السعر الحالي:</b> {fmt_price(price)}\n"
         f"📊 <b>التحليل:</b> {html.escape(str(opp.get('reasoning_ar', '')))}\n"
         f"⚠️ <b>المخاطر:</b> {html.escape(str(opp.get('risk_ar', '')))}\n"
         f"🎯 <b>الخطة:</b> دخول <code>{html.escape(str(opp.get('entry_zone', '')))}</code>\n"
-        f"   • هدف 1: <b>{fmt_price(t1)}</b> ({pct(t1):+.1f}%) | هدف 2: <b>{fmt_price(t2)}</b> ({pct(t2):+.1f}%)\n"
+        f"   • هدف 1 (تأمين): <b>{fmt_price(t1)}</b> ({pct(t1):+.1f}%) | هدف 2 (صاروخي): <b>{fmt_price(t2)}</b> ({pct(t2):+.1f}%)\n"
         f"   • وقف خسارة: <b>{fmt_price(sl)}</b> ({pct(sl):+.1f}%)"
     )
 
 
-def build_cycle_digest_message(approved_items, fng):
+def build_cycle_digest_message(approved_items, fng, btc_ref):
     fng_txt = f"{fng['value']} ({fng['classification']})" if fng else "غير متاح"
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    btc_txt = f"${btc_ref['price']:,.0f} ({btc_ref['pct_24h']:+.2f}%)" if btc_ref.get("price") else "غير متاح"
 
     header = (
-        f"🧠 <b>ملخص إشارات الذكاء الاصطناعي ({len(approved_items)} فرص)</b>\n"
-        f"😨 <b>مؤشر الخوف والطمع:</b> {html.escape(fng_txt)}\n"
+        f"🚀 <b>رادار العملات الصاروخية والقوة النسبية ({len(approved_items)} فرص)</b>\n"
+        f"₿ <b>البيتكوين (مرجع السوق):</b> {btc_txt} | 😨 <b>الخوف:</b> {html.escape(fng_txt)}\n"
         f"🕒 {now}\n"
         f"━━━━━━━━━━━━━━━\n"
     )
@@ -790,6 +815,7 @@ def fetch_coin_technical_pack(coin):
         "exchanges": [x["name"] for x in coin["venues"]],
         "current_price": v["last"],
         "change_24h_pct": v["pct_24h"],
+        "relative_strength_vs_btc_24h": coin["rel_strength_vs_btc_24h"],
         "volume_24h_usd": round(coin["total_vol"], 0),
         "high_24h": v["high_24h"],
         "low_24h": v["low_24h"],
@@ -802,8 +828,9 @@ def fetch_coin_technical_pack(coin):
 def scan_once():
     global ai_notes
     now = time.time()
-    universe, live_prices = get_all_markets()
-    log.info("العملات المؤهلة (سيولة >= %s$): %s عملة", f"{MIN_QUOTE_VOLUME:,}", len(universe))
+    universe, live_prices, btc_ref = get_all_markets()
+    log.info("العملات المؤهلة: %s | مرجع BTC: %s (%+.2f%%)",
+             len(universe), btc_ref["price"], btc_ref["pct_24h"])
 
     # 1. متابعة الصفقات المفتوحة وإرسال تحديث واحد مجمّع عند وجود أهداف محققة
     monitor_active_trades(live_prices)
@@ -813,7 +840,7 @@ def scan_once():
     if past_report:
         log.info("تمت مراجعة %s قرارات سابقة لعرض نتائجها على الذكاء الاصطناعي.", len(past_report))
 
-    # 3. اختيار أنشط 20 عملة في السوق حسب مؤشر النشاط والسيولة الذكي
+    # 3. اختيار أقوى 20 عملة في القوة النسبية والزخم الصاعد
     todo = [c for c in universe if (now - last_signal_time.get(c["base"], 0)) >= COOLDOWN_SECONDS]
     target_count = BATCH_SIZE * MAX_BATCHES_PER_SCAN
     selected_coins = todo[:target_count]
@@ -834,14 +861,14 @@ def scan_once():
             except Exception:
                 pass
 
-    log.info("تم تجهيز المؤشرات الفنية (15m + 1h + 4h) لـ %s عملة نشطة.", len(tech_packs))
+    log.info("تم تجهيز المؤشرات الفنية (15m + 1h + 4h) لأقوى %s عملة صاعدة.", len(tech_packs))
     if not tech_packs:
         return
 
     fng = get_fng()
     news = fetch_general_news()
 
-    # 5. التفكير والتحليل الجماعي الحر عبر Gemini وتجميع كل الفرص المعتمدة
+    # 5. التفكير والتحليل عبر Gemini وتجميع كل الفرص المعتمدة
     ai_calls = 0
     approved_items = []
     seen_in_cycle = set()
@@ -851,8 +878,8 @@ def scan_once():
             break
         batch = tech_packs[i:i + BATCH_SIZE]
         ai_calls += 1
-        log.info("إرسال الدفعة %s إلى Gemini للتفكير والتحليل (%s عملات)...", ai_calls, len(batch))
-        result = ask_gemini_autonomous(batch, past_report, fng, news)
+        log.info("إرسال الدفعة %s إلى Gemini لتحليل القوة النسبية (%s عملات)...", ai_calls, len(batch))
+        result = ask_gemini_autonomous(batch, past_report, fng, news, btc_ref)
         if not result:
             continue
 
@@ -875,13 +902,12 @@ def scan_once():
                 "coin_info": c_info,
                 "price": price,
             })
-            log.info("✅ اعتمد الذكاء الاصطناعي فرصة على %s (قناعة %s/10) للتجميع.", sym, score)
+            log.info("✅ اعتمد الذكاء الاصطناعي فرصة صاروخية على %s (قناعة %s/10).", sym, score)
 
     # 6. إرسال جميع الفرص المعتمدة في رسالة واحدة مجمّعة وتسجيلها في الذاكرة
     if approved_items:
-        # ترتيب الفرص داخل الرسالة من الأعلى قناعة إلى الأقل
         approved_items.sort(key=lambda x: int(x["opp"].get("confidence_score") or 0), reverse=True)
-        digest_msg = build_cycle_digest_message(approved_items, fng)
+        digest_msg = build_cycle_digest_message(approved_items, fng, btc_ref)
         if send_telegram(digest_msg):
             ts = int(time.time())
             for item in approved_items:
@@ -909,7 +935,7 @@ def scan_once():
                 })
             save_state()
 
-    log.info("انتهت الدورة - طلبات Gemini: %s | إشارات مجمّعة في رسالة واحدة: %s | الوقت %.0f ث",
+    log.info("انتهت الدورة - طلبات Gemini: %s | إشارات صاروخية مجمّعة: %s | الوقت %.0f ث",
              ai_calls, len(approved_items), time.time() - RUN_START)
 
 
@@ -925,7 +951,7 @@ def main():
     watchdog = threading.Timer(HARD_KILL_SECONDS, _watchdog)
     watchdog.daemon = True
     watchdog.start()
-    log.info("تشغيل البوت المستقل المطور V2.1 (نظام الرسالة المجمّعة) | Binance + Gate.io")
+    log.info("تشغيل رادار العملات الصاروخية والقوة النسبية V3 | Binance + Gate.io")
     load_state()
     try:
         scan_once()
