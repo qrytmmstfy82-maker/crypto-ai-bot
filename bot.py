@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """
-بوت الذكاء الاصطناعي المستقل ذاتي التفكير والتعلم - الإصدار المطور (V2)
+بوت الذكاء الاصطناعي المستقل ذاتي التفكير والتعلم - الإصدار المطور (V2.1)
+- يجمع جميع فرص الدورة المعتمدة في رسالة واحدة منظمة على تليجرام لتقليل الإزعاج.
 - ترتيب ذكي للسوق بالكامل لاقتناص أنشط 20 عملة في السيولة والارتداد.
 - مؤشرات فنية محسوبة بدقة (RSI، الدعم والمقاومة، ضغط الشراء) على فريمات 15m و 1h و 4h.
 - نظام متابعة حي للصفقات المفتوحة يرسل تنبيهاً فورياً عند تحقيق الهدف أو ضرب وقف الخسارة.
@@ -213,7 +214,6 @@ def compute_activity_score(venues, total_vol):
     pct = abs(v["pct_24h"])
     rng = (high - low) / low * 100 if low > 0 else 0
     pos_from_low = (last - low) / (high - low) if high > low else 0.5
-    # مكافأة العملات ذات السيولة العالية والتذبذب النشط والارتداد من النصف السفلي للقناة اليومية
     vol_score = min(total_vol / 5_000_000, 5.0)
     move_score = min(rng / 4.0, 4.0) + min(pct / 5.0, 3.0)
     bounce_bonus = 2.0 if (0.15 <= pos_from_low <= 0.65 and v["pct_24h"] > -12) else 0.0
@@ -335,7 +335,6 @@ def calc_rsi(closes, period=14):
 
 
 def summarize_technical_series(candles):
-    """يحسب المؤشرات الفنية الدقيقة (RSI، الدعم والمقاومة، وضغط الشراء) بجانب البيانات الخام."""
     closes = [c["c"] for c in candles]
     vols = [c["v"] for c in candles]
     highs = [c["h"] for c in candles]
@@ -346,7 +345,6 @@ def summarize_technical_series(candles):
     resistance = max(highs[-12:])
     last_close = closes[-1]
 
-    # تقدير ضغط المشترين مقابل البائعين في آخر 6 شموع (موقع الإغلاق داخل نطاق الشمعة)
     buy_ratios = []
     for c in candles[-6:]:
         span = c["h"] - c["l"]
@@ -405,14 +403,15 @@ def fetch_general_news():
 
 
 # ------------------------------------------------------------
-#  نظام المتابعة الحية للصفقات والتنبيه عند الهدف أو وقف الخسارة
+#  نظام المتابعة الحية للصفقات (تحديث مجمّع في رسالة واحدة)
 # ------------------------------------------------------------
 def monitor_active_trades(live_prices):
-    """يتابع الصفقات المفتوحة، يرسل تنبيهات عند ملامسة TP1/TP2/SL، ويحدّث نتائج التعلم الذاتي."""
+    """يتابع الصفقات المفتوحة، ويجمع أي تحديثات (TP1/TP2/SL) في رسالة واحدة."""
     if not active_trades:
         return
     now = time.time()
     still_open = []
+    alerts = []
 
     for tr in active_trades:
         sym = tr.get("symbol")
@@ -428,38 +427,28 @@ def monitor_active_trades(live_prices):
         closed = False
 
         if t2 > 0 and cur >= t2:
-            msg = (
-                f"🏆 <b>تحقق الهدف الثاني (TP2) بالكامل!</b>\n"
-                f"💎 <b>العملة:</b> {html.escape(sym)}/USDT\n"
-                f"📈 <b>سعر الإشارة:</b> {fmt_price(entry)} ← <b>السعر الحالي:</b> {fmt_price(cur)}\n"
-                f"💰 <b>الربح المحقق:</b> {pnl_pct:+.2f}%"
+            alerts.append(
+                f"🏆 <b>{html.escape(sym)}/USDT — تحقق الهدف الثاني (TP2)</b>\n"
+                f"• الدخول: {fmt_price(entry)} ← الحالي: {fmt_price(cur)} (<b>{pnl_pct:+.2f}%</b>)"
             )
-            send_telegram(msg)
             tr["status"] = "HIT_TP2"
             closed = True
         elif t1 > 0 and cur >= t1 and not tr.get("tp1_notified"):
-            msg = (
-                f"🎯 <b>تحقق الهدف الأول (TP1)!</b>\n"
-                f"💎 <b>العملة:</b> {html.escape(sym)}/USDT\n"
-                f"📈 <b>سعر الإشارة:</b> {fmt_price(entry)} ← <b>السعر الحالي:</b> {fmt_price(cur)}\n"
-                f"✅ <b>الربح المحقق:</b> {pnl_pct:+.2f}%\n"
-                f"💡 <i>يُنصح بتأمين جزء من الأرباح ورفع وقف الخسارة لنقطة الدخول.</i>"
+            alerts.append(
+                f"🎯 <b>{html.escape(sym)}/USDT — تحقق الهدف الأول (TP1)</b>\n"
+                f"• الدخول: {fmt_price(entry)} ← الحالي: {fmt_price(cur)} (<b>{pnl_pct:+.2f}%</b>)\n"
+                f"• <i>يُنصح بتأمين جزء من الربح ورفع وقف الخسارة.</i>"
             )
-            send_telegram(msg)
             tr["tp1_notified"] = True
             tr["status"] = "HIT_TP1"
         elif sl > 0 and cur <= sl:
-            msg = (
-                f"🛑 <b>تم تفعيل وقف الخسارة (Stop Loss)</b>\n"
-                f"💎 <b>العملة:</b> {html.escape(sym)}/USDT\n"
-                f"📉 <b>سعر الإشارة:</b> {fmt_price(entry)} ← <b>السعر الحالي:</b> {fmt_price(cur)}\n"
-                f"⚠️ <b>النتيجة:</b> {pnl_pct:+.2f}%"
+            alerts.append(
+                f"🛑 <b>{html.escape(sym)}/USDT — ضرب وقف الخسارة (SL)</b>\n"
+                f"• الدخول: {fmt_price(entry)} ← الحالي: {fmt_price(cur)} (<b>{pnl_pct:+.2f}%</b>)"
             )
-            send_telegram(msg)
             tr["status"] = "HIT_SL"
             closed = True
 
-        # تحديث حالة القرار في سجل التعلم الذاتي
         for d in past_decisions:
             if d.get("symbol") == sym and d.get("timestamp") == tr.get("timestamp"):
                 d["trade_status"] = tr.get("status", "OPEN")
@@ -469,6 +458,10 @@ def monitor_active_trades(live_prices):
             still_open.append(tr)
 
     active_trades[:] = still_open
+
+    if alerts:
+        header = f"📡 <b>تحديث متابعة الصفقات المفتوحة ({len(alerts)})</b>\n━━━━━━━━━━━━━━━\n"
+        send_telegram(header + "\n\n".join(alerts))
 
 
 def evaluate_past_decisions(live_prices):
@@ -672,7 +665,7 @@ def ask_gemini_autonomous(batch_data, past_report, fng, news):
 
 
 # ------------------------------------------------------------
-#  تنسيق وإرسال الرسائل على تليجرام (لك وللزملاء)
+#  تنسيق وإرسال الرسالة المجمّعة الواحدة على تليجرام
 # ------------------------------------------------------------
 def fmt_price(p):
     try:
@@ -694,10 +687,7 @@ def fmt_money(v):
     return f"{v / 1_000_000:.1f} مليون $"
 
 
-def send_telegram(text):
-    if not TELEGRAM_TOKEN or not CHAT_ID:
-        log.warning("بيانات تيليجرام غير مضبوطة:\n%s", text)
-        return False
+def _post_telegram_chunk(text):
     url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
     chat_ids = [cid.strip() for cid in CHAT_ID.split(",") if cid.strip()]
     any_sent = False
@@ -718,37 +708,71 @@ def send_telegram(text):
     return any_sent
 
 
-def build_signal_message(opp, coin_info, price, fng):
+def send_telegram(text):
+    if not TELEGRAM_TOKEN or not CHAT_ID:
+        log.warning("بيانات تيليجرام غير مضبوطة:\n%s", text)
+        return False
+    # تقسيم آمن فقط إذا تجاوزت الرسالة حد تيليجرام الأقصى (4000 حرف)
+    if len(text) <= 4000:
+        return _post_telegram_chunk(text)
+
+    parts = text.split("\n━━━━━━━━━━━━━━━\n")
+    buf = ""
+    ok = True
+    for part in parts:
+        candidate = (buf + "\n━━━━━━━━━━━━━━━\n" + part) if buf else part
+        if len(candidate) > 3900 and buf:
+            ok = _post_telegram_chunk(buf) and ok
+            buf = part
+        else:
+            buf = candidate
+    if buf:
+        ok = _post_telegram_chunk(buf) and ok
+    return ok
+
+
+def format_single_opportunity_block(index, item):
+    opp = item["opp"]
+    coin_info = item["coin_info"]
+    price = item["price"]
+
     pct = lambda x: ((float(x) - price) / price * 100) if price > 0 else 0
     names = " + ".join(v["name"] for v in coin_info["venues"])
     vols = " | ".join(f"{v['name']}: {fmt_money(v['vol_24h'])}" for v in coin_info["venues"])
+    t1, t2, sl = opp.get("target_1", 0), opp.get("target_2", 0), opp.get("stop_loss", 0)
+
+    return (
+        f"<b>{index}) 💎 {html.escape(coin_info['base'])}/USDT</b> | ⭐ القناعة: <b>{opp.get('confidence_score')}/10</b>\n"
+        f"💡 <b>الاستراتيجية:</b> {html.escape(str(opp.get('own_strategy_name', '')))}\n"
+        f"🏦 <b>المنصة:</b> {html.escape(names)} | 💧 {html.escape(vols)}\n"
+        f"💵 <b>السعر الحالي:</b> {fmt_price(price)}\n"
+        f"📊 <b>التحليل:</b> {html.escape(str(opp.get('reasoning_ar', '')))}\n"
+        f"⚠️ <b>المخاطر:</b> {html.escape(str(opp.get('risk_ar', '')))}\n"
+        f"🎯 <b>الخطة:</b> دخول <code>{html.escape(str(opp.get('entry_zone', '')))}</code>\n"
+        f"   • هدف 1: <b>{fmt_price(t1)}</b> ({pct(t1):+.1f}%) | هدف 2: <b>{fmt_price(t2)}</b> ({pct(t2):+.1f}%)\n"
+        f"   • وقف خسارة: <b>{fmt_price(sl)}</b> ({pct(sl):+.1f}%)"
+    )
+
+
+def build_cycle_digest_message(approved_items, fng):
     fng_txt = f"{fng['value']} ({fng['classification']})" if fng else "غير متاح"
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
-    t1, t2, sl = opp.get("target_1", 0), opp.get("target_2", 0), opp.get("stop_loss", 0)
-    return (
-        f"🧠 <b>إشارة من الذكاء الاصطناعي المستقل</b>\n"
-        f"💡 <b>الاستراتيجية المبتكرة:</b> {html.escape(str(opp.get('own_strategy_name', '')))}\n"
-        f"━━━━━━━━━━━━━━━\n"
-        f"💎 <b>العملة:</b> {html.escape(coin_info['base'])}/USDT\n"
-        f"🏦 <b>المنصة:</b> {html.escape(names)}\n"
-        f"💧 <b>السيولة (24س):</b> {html.escape(vols)}\n"
-        f"💵 <b>السعر الحالي:</b> {fmt_price(price)}\n"
-        f"😨 <b>الخوف والطمع:</b> {html.escape(fng_txt)}\n"
-        f"━━━━━━━━━━━━━━━\n"
-        f"⭐ <b>درجة القناعة: {opp.get('confidence_score')}/10</b>\n"
-        f"📊 <b>رؤية وتحليل الذكاء الاصطناعي:</b>\n{html.escape(str(opp.get('reasoning_ar', '')))}\n\n"
-        f"⚠️ <b>المخاطر المحتملة:</b>\n{html.escape(str(opp.get('risk_ar', '')))}\n"
-        f"━━━━━━━━━━━━━━━\n"
-        f"🎯 <b>خطة الصفقة المقترحة ذاتياً:</b>\n"
-        f"• منطقة الدخول: {html.escape(str(opp.get('entry_zone', '')))}\n"
-        f"• الهدف الأول: {fmt_price(t1)} ({pct(t1):+.1f}%)\n"
-        f"• الهدف الثاني: {fmt_price(t2)} ({pct(t2):+.1f}%)\n"
-        f"• وقف الخسارة: {fmt_price(sl)} ({pct(sl):+.1f}%)\n"
-        f"━━━━━━━━━━━━━━━\n"
+    header = (
+        f"🧠 <b>ملخص إشارات الذكاء الاصطناعي ({len(approved_items)} فرص)</b>\n"
+        f"😨 <b>مؤشر الخوف والطمع:</b> {html.escape(fng_txt)}\n"
         f"🕒 {now}\n"
-        f"⚠️ <i>تحليل آلي ذاتي التعلم وليس نصيحة مالية. أدر مخاطرك.</i>"
+        f"━━━━━━━━━━━━━━━\n"
     )
+    blocks = [
+        format_single_opportunity_block(idx, item)
+        for idx, item in enumerate(approved_items, start=1)
+    ]
+    footer = (
+        "\n━━━━━━━━━━━━━━━\n"
+        "⚠️ <i>تحليل آلي ذاتي التعلم وليس نصيحة مالية. أدر مخاطرك.</i>"
+    )
+    return header + "\n━━━━━━━━━━━━━━━\n".join(blocks) + footer
 
 
 # ------------------------------------------------------------
@@ -781,7 +805,7 @@ def scan_once():
     universe, live_prices = get_all_markets()
     log.info("العملات المؤهلة (سيولة >= %s$): %s عملة", f"{MIN_QUOTE_VOLUME:,}", len(universe))
 
-    # 1. متابعة الصفقات المفتوحة وإرسال تنبيهات TP1 / TP2 / SL
+    # 1. متابعة الصفقات المفتوحة وإرسال تحديث واحد مجمّع عند وجود أهداف محققة
     monitor_active_trades(live_prices)
 
     # 2. تقييم نتائج القرارات السابقة للتعلم الذاتي
@@ -817,8 +841,11 @@ def scan_once():
     fng = get_fng()
     news = fetch_general_news()
 
-    # 5. التفكير والتحليل الجماعي الحر عبر Gemini
-    ai_calls = approved_count = 0
+    # 5. التفكير والتحليل الجماعي الحر عبر Gemini وتجميع كل الفرص المعتمدة
+    ai_calls = 0
+    approved_items = []
+    seen_in_cycle = set()
+
     for i in range(0, len(tech_packs), BATCH_SIZE):
         if _gemini_blocked or time_left() < MIN_TIME_FOR_AI_CALL + 10:
             break
@@ -837,15 +864,30 @@ def scan_once():
         for opp in result.get("opportunities") or []:
             sym = str(opp.get("symbol", "")).upper().strip()
             score = int(opp.get("confidence_score") or 0)
-            if not opp.get("approve") or score < MIN_AI_SCORE or sym not in coin_map:
+            if not opp.get("approve") or score < MIN_AI_SCORE or sym not in coin_map or sym in seen_in_cycle:
                 continue
 
+            seen_in_cycle.add(sym)
             c_info = coin_map[sym]
             price = c_info["venues"][0]["last"]
-            msg = build_signal_message(opp, c_info, price, fng)
-            if send_telegram(msg):
-                approved_count += 1
-                ts = int(time.time())
+            approved_items.append({
+                "opp": opp,
+                "coin_info": c_info,
+                "price": price,
+            })
+            log.info("✅ اعتمد الذكاء الاصطناعي فرصة على %s (قناعة %s/10) للتجميع.", sym, score)
+
+    # 6. إرسال جميع الفرص المعتمدة في رسالة واحدة مجمّعة وتسجيلها في الذاكرة
+    if approved_items:
+        # ترتيب الفرص داخل الرسالة من الأعلى قناعة إلى الأقل
+        approved_items.sort(key=lambda x: int(x["opp"].get("confidence_score") or 0), reverse=True)
+        digest_msg = build_cycle_digest_message(approved_items, fng)
+        if send_telegram(digest_msg):
+            ts = int(time.time())
+            for item in approved_items:
+                sym = item["coin_info"]["base"]
+                price = item["price"]
+                opp = item["opp"]
                 last_signal_time[sym] = ts
                 past_decisions.append({
                     "symbol": sym,
@@ -865,12 +907,10 @@ def scan_once():
                     "tp1_notified": False,
                     "status": "OPEN",
                 })
-                log.info("✅ اعتمد الذكاء الاصطناعي فرصة على %s (قناعة %s/10) وأرسلها وأضافها للمراقبة.", sym, score)
+            save_state()
 
-        save_state()
-
-    log.info("انتهت الدورة - طلبات Gemini: %s | إشارات معتمدة ومرسلة: %s | الوقت %.0f ث",
-             ai_calls, approved_count, time.time() - RUN_START)
+    log.info("انتهت الدورة - طلبات Gemini: %s | إشارات مجمّعة في رسالة واحدة: %s | الوقت %.0f ث",
+             ai_calls, len(approved_items), time.time() - RUN_START)
 
 
 def _watchdog():
@@ -885,7 +925,7 @@ def main():
     watchdog = threading.Timer(HARD_KILL_SECONDS, _watchdog)
     watchdog.daemon = True
     watchdog.start()
-    log.info("تشغيل البوت المستقل المطور V2 | Binance + Gate.io")
+    log.info("تشغيل البوت المستقل المطور V2.1 (نظام الرسالة المجمّعة) | Binance + Gate.io")
     load_state()
     try:
         scan_once()
