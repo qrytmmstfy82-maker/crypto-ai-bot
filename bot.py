@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 """
-بوت الذكاء الاصطناعي المستقل ذاتي التفكير والتعلم (Autonomous Self-Thinking & Self-Learning AI Agent)
-- بيانات سوق خام فقط (سيولة >= 500,000$) على Binance و Gate.io بدون استراتيجيات مكتوبة مسبقاً.
-- يكتشف نماذج Gemini المتاحة تلقائياً في مفتاحك، يفكر بحرية، ويراجع نتائج قراراته السابقة في state.json.
-- إرسال التوصيات المعتمدة عبر تليجرام فقط (يدعم تعدد CHAT_ID للزملاء).
+بوت الذكاء الاصطناعي المستقل ذاتي التفكير والتعلم - الإصدار المطور (V2)
+- ترتيب ذكي للسوق بالكامل لاقتناص أنشط 20 عملة في السيولة والارتداد.
+- مؤشرات فنية محسوبة بدقة (RSI، الدعم والمقاومة، ضغط الشراء) على فريمات 15m و 1h و 4h.
+- نظام متابعة حي للصفقات المفتوحة يرسل تنبيهاً فورياً عند تحقيق الهدف أو ضرب وقف الخسارة.
+- يحافظ على ذاكرة state.json بالكامل مع الإبقاء على gemini-3.5-flash في طابور النماذج.
 """
 
 import os
@@ -39,9 +40,9 @@ GEMINI_FALLBACK_MODELS = [
 ]
 IGNORED_MODELS = {"gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash", "gemini-1.5-pro"}
 
-MIN_AI_SCORE = 7                 # لا يرسل إلا الفرص التي يقتنع بها بقوة (7/10 فأكثر)
-BATCH_SIZE = 10                  # 10 عملات في كل طلب لتقليل عدد الطلبات وتجنب الحظر
-MAX_BATCHES_PER_SCAN = 2         # دفعتان فقط = 20 عملة كاملة في طلبين سريعين
+MIN_AI_SCORE = 7                 # الحد الأدنى لدرجة القناعة (7/10 فأكثر)
+BATCH_SIZE = 10                  # 10 عملات في كل طلب
+MAX_BATCHES_PER_SCAN = 2         # دفعتان = أنشط 20 عملة في السوق
 GEMINI_MIN_INTERVAL = 6.0
 GEMINI_TIMEOUT = 25
 GEMINI_RATE_LIMIT_WAIT = 8
@@ -57,10 +58,12 @@ BINANCE_BASES = ["https://data-api.binance.vision", "https://api.binance.com"]
 GATE_BASES = ["https://api.gateio.ws/api/v4"]
 MIN_QUOTE_VOLUME = 500_000       # الحد الأدنى للسيولة 500 ألف دولار
 FETCH_WORKERS = 8
-REQUEST_DELAY = 0.12
+REQUEST_DELAY = 0.10
 REQUEST_TIMEOUT = 12
 COOLDOWN_SECONDS = 4 * 60 * 60
-MAX_DECISIONS_HISTORY = 30       # عدد القرارات السابقة المحفوظة للمراجعة والتعلم الذاتي
+MAX_DECISIONS_HISTORY = 30
+MAX_TRACKED_TRADES = 25          # الحد الأقصى للصفقات المفتوحة تحت المراقبة الحية
+TRADE_MONITOR_TTL = 48 * 3600    # مدة مراقبة الصفقة المفتوحة (48 ساعة)
 
 EXCLUDED_BASES = {
     "XAUT", "PAXG", "GOOGLB", "SOXLB", "AAPLB", "TSLA", "NVDA", "AMZN", "MSFT",
@@ -87,6 +90,7 @@ last_signal_time = {}
 pending_scan = []
 ai_notes = "لا توجد ملاحظات سابقة بعد. هذه أول دورة تفكير وتعلم."
 past_decisions = []
+active_trades = []
 
 _last_request_at = 0.0
 _throttle_lock = threading.Lock()
@@ -130,9 +134,14 @@ def load_state():
         ai_notes = data["ai_notes"].strip()
     if isinstance(data.get("past_decisions"), list):
         past_decisions[:] = data["past_decisions"][-MAX_DECISIONS_HISTORY:]
+    if isinstance(data.get("active_trades"), list):
+        active_trades[:] = [
+            tr for tr in data["active_trades"]
+            if isinstance(tr, dict) and (now - float(tr.get("timestamp", 0))) < TRADE_MONITOR_TTL
+        ][-MAX_TRACKED_TRADES:]
 
-    log.info("تم تحميل الذاكرة: قرارات سابقة=%s | كولداون=%s | طول مفكرة العقل=%s حرف",
-             len(past_decisions), len(last_signal_time), len(ai_notes))
+    log.info("تم تحميل الذاكرة: قرارات سابقة=%s | صفقات تحت المراقبة=%s | طول مفكرة العقل=%s حرف",
+             len(past_decisions), len(active_trades), len(ai_notes))
 
 
 def save_state():
@@ -144,6 +153,7 @@ def save_state():
             "pending_scan": list(pending_scan)[:3000],
             "ai_notes": ai_notes[:4000],
             "past_decisions": past_decisions[-MAX_DECISIONS_HISTORY:],
+            "active_trades": active_trades[-MAX_TRACKED_TRADES:],
         }
         new_text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
         tmp = STATE_FILE + ".tmp"
@@ -155,7 +165,7 @@ def save_state():
 
 
 # ------------------------------------------------------------
-#  الشبكة وجلب بيانات السوق الخام
+#  الشبكة وجلب بيانات السوق الخام والترتيب الذكي
 # ------------------------------------------------------------
 def _throttle():
     global _last_request_at
@@ -194,6 +204,20 @@ def is_excluded(base, last, high, low):
         return 0.96 <= last <= 1.04 and high <= 1.06 and low >= 0.94 and (high - low) / last < 0.008
     except ZeroDivisionError:
         return False
+
+
+def compute_activity_score(venues, total_vol):
+    """ترتيب ذكي يقيس نشاط السيولة وموقع السعر من قاع الـ 24 ساعة."""
+    v = venues[0]
+    last, high, low = v["last"], v["high_24h"], v["low_24h"]
+    pct = abs(v["pct_24h"])
+    rng = (high - low) / low * 100 if low > 0 else 0
+    pos_from_low = (last - low) / (high - low) if high > low else 0.5
+    # مكافأة العملات ذات السيولة العالية والتذبذب النشط والارتداد من النصف السفلي للقناة اليومية
+    vol_score = min(total_vol / 5_000_000, 5.0)
+    move_score = min(rng / 4.0, 4.0) + min(pct / 5.0, 3.0)
+    bounce_bonus = 2.0 if (0.15 <= pos_from_low <= 0.65 and v["pct_24h"] > -12) else 0.0
+    return round(vol_score + move_score + bounce_bonus, 3)
 
 
 def get_all_markets():
@@ -246,19 +270,24 @@ def get_all_markets():
     universe = []
     for base, venues in merged.items():
         venues.sort(key=lambda v: v["vol_24h"], reverse=True)
+        total_vol = sum(v["vol_24h"] for v in venues)
         universe.append({
             "base": base,
             "venues": venues,
-            "total_vol": sum(v["vol_24h"] for v in venues),
+            "total_vol": total_vol,
+            "activity_score": compute_activity_score(venues, total_vol),
         })
-    universe.sort(key=lambda x: x["total_vol"], reverse=True)
+    universe.sort(key=lambda x: x["activity_score"], reverse=True)
     return universe, live_prices
 
 
+# ------------------------------------------------------------
+#  المؤشرات الفنية المحسوبة بدقة والشموع متعددة الفريمات
+# ------------------------------------------------------------
 def fetch_raw_candles(venue, interval, limit=48):
-    """جلب شموع خام مختصرة (الفتح، الأعلى، الأدنى، الإغلاق، الحجم)."""
     now = time.time()
-    step = 3600 if interval == "1h" else 14400
+    step_map = {"15m": 900, "1h": 3600, "4h": 14400}
+    step = step_map.get(interval, 3600)
     try:
         if venue["name"] == "Binance":
             raw = api_get(BINANCE_BASES, "/api/v3/klines",
@@ -281,26 +310,63 @@ def fetch_raw_candles(venue, interval, limit=48):
             rows.sort(key=lambda r: r["t"])
             for r in rows:
                 r.pop("t", None)
-        return rows[-30:] if len(rows) >= 20 else None
+        return rows[-30:] if len(rows) >= 16 else None
     except Exception:
         return None
 
 
-def summarize_raw_series(candles):
-    """يلخص سلسلة الشموع الخام في أرقام مجردة بدون أي تحيز استراتيجي."""
+def calc_rsi(closes, period=14):
+    if len(closes) <= period:
+        return None
+    gains, losses = [], []
+    for i in range(1, len(closes)):
+        diff = closes[i] - closes[i - 1]
+        gains.append(max(diff, 0.0))
+        losses.append(max(-diff, 0.0))
+    avg_gain = sum(gains[:period]) / period
+    avg_loss = sum(losses[:period]) / period
+    for i in range(period, len(gains)):
+        avg_gain = (avg_gain * (period - 1) + gains[i]) / period
+        avg_loss = (avg_loss * (period - 1) + losses[i]) / period
+    if avg_loss == 0:
+        return 100.0
+    rs = avg_gain / avg_loss
+    return round(100 - (100 / (1 + rs)), 1)
+
+
+def summarize_technical_series(candles):
+    """يحسب المؤشرات الفنية الدقيقة (RSI، الدعم والمقاومة، وضغط الشراء) بجانب البيانات الخام."""
     closes = [c["c"] for c in candles]
     vols = [c["v"] for c in candles]
     highs = [c["h"] for c in candles]
     lows = [c["l"] for c in candles]
+
     avg_vol = sum(vols[:-1]) / max(1, len(vols) - 1)
+    support = min(lows[-12:])
+    resistance = max(highs[-12:])
+    last_close = closes[-1]
+
+    # تقدير ضغط المشترين مقابل البائعين في آخر 6 شموع (موقع الإغلاق داخل نطاق الشمعة)
+    buy_ratios = []
+    for c in candles[-6:]:
+        span = c["h"] - c["l"]
+        if span > 0:
+            buy_ratios.append((c["c"] - c["l"]) / span)
+    buyer_pressure_pct = round((sum(buy_ratios) / len(buy_ratios)) * 100, 1) if buy_ratios else 50.0
+
+    dist_to_support_pct = round((last_close - support) / support * 100, 2) if support > 0 else 0
+    dist_to_resist_pct = round((resistance - last_close) / last_close * 100, 2) if last_close > 0 else 0
+
     return {
-        "last_12_closes": closes[-12:],
-        "last_6_volumes": vols[-6:],
+        "rsi_14": calc_rsi(closes, 14),
+        "support_level": support,
+        "resistance_level": resistance,
+        "dist_above_support_pct": dist_to_support_pct,
+        "dist_below_resistance_pct": dist_to_resist_pct,
+        "buyer_pressure_pct": buyer_pressure_pct,
         "last_vol_vs_avg": round(vols[-1] / avg_vol, 2) if avg_vol > 0 else 0,
-        "period_high": max(highs),
-        "period_low": min(lows),
         "change_6_candles_pct": round((closes[-1] / closes[-7] - 1) * 100, 2) if len(closes) >= 7 and closes[-7] > 0 else 0,
-        "change_24_candles_pct": round((closes[-1] / closes[-25] - 1) * 100, 2) if len(closes) >= 25 and closes[-25] > 0 else 0,
+        "last_8_closes": closes[-8:],
     }
 
 
@@ -339,8 +405,72 @@ def fetch_general_news():
 
 
 # ------------------------------------------------------------
-#  مراجعة نتائج القرارات السابقة (التعلم الذاتي)
+#  نظام المتابعة الحية للصفقات والتنبيه عند الهدف أو وقف الخسارة
 # ------------------------------------------------------------
+def monitor_active_trades(live_prices):
+    """يتابع الصفقات المفتوحة، يرسل تنبيهات عند ملامسة TP1/TP2/SL، ويحدّث نتائج التعلم الذاتي."""
+    if not active_trades:
+        return
+    now = time.time()
+    still_open = []
+
+    for tr in active_trades:
+        sym = tr.get("symbol")
+        cur = live_prices.get(sym)
+        if not sym or not cur or (now - float(tr.get("timestamp", 0))) >= TRADE_MONITOR_TTL:
+            continue
+
+        entry = float(tr.get("entry_price", 0))
+        t1 = float(tr.get("target_1", 0))
+        t2 = float(tr.get("target_2", 0))
+        sl = float(tr.get("stop_loss", 0))
+        pnl_pct = round((cur / entry - 1) * 100, 2) if entry > 0 else 0
+        closed = False
+
+        if t2 > 0 and cur >= t2:
+            msg = (
+                f"🏆 <b>تحقق الهدف الثاني (TP2) بالكامل!</b>\n"
+                f"💎 <b>العملة:</b> {html.escape(sym)}/USDT\n"
+                f"📈 <b>سعر الإشارة:</b> {fmt_price(entry)} ← <b>السعر الحالي:</b> {fmt_price(cur)}\n"
+                f"💰 <b>الربح المحقق:</b> {pnl_pct:+.2f}%"
+            )
+            send_telegram(msg)
+            tr["status"] = "HIT_TP2"
+            closed = True
+        elif t1 > 0 and cur >= t1 and not tr.get("tp1_notified"):
+            msg = (
+                f"🎯 <b>تحقق الهدف الأول (TP1)!</b>\n"
+                f"💎 <b>العملة:</b> {html.escape(sym)}/USDT\n"
+                f"📈 <b>سعر الإشارة:</b> {fmt_price(entry)} ← <b>السعر الحالي:</b> {fmt_price(cur)}\n"
+                f"✅ <b>الربح المحقق:</b> {pnl_pct:+.2f}%\n"
+                f"💡 <i>يُنصح بتأمين جزء من الأرباح ورفع وقف الخسارة لنقطة الدخول.</i>"
+            )
+            send_telegram(msg)
+            tr["tp1_notified"] = True
+            tr["status"] = "HIT_TP1"
+        elif sl > 0 and cur <= sl:
+            msg = (
+                f"🛑 <b>تم تفعيل وقف الخسارة (Stop Loss)</b>\n"
+                f"💎 <b>العملة:</b> {html.escape(sym)}/USDT\n"
+                f"📉 <b>سعر الإشارة:</b> {fmt_price(entry)} ← <b>السعر الحالي:</b> {fmt_price(cur)}\n"
+                f"⚠️ <b>النتيجة:</b> {pnl_pct:+.2f}%"
+            )
+            send_telegram(msg)
+            tr["status"] = "HIT_SL"
+            closed = True
+
+        # تحديث حالة القرار في سجل التعلم الذاتي
+        for d in past_decisions:
+            if d.get("symbol") == sym and d.get("timestamp") == tr.get("timestamp"):
+                d["trade_status"] = tr.get("status", "OPEN")
+                d["outcome_pct"] = pnl_pct
+
+        if not closed:
+            still_open.append(tr)
+
+    active_trades[:] = still_open
+
+
 def evaluate_past_decisions(live_prices):
     if not past_decisions:
         return []
@@ -359,10 +489,11 @@ def evaluate_past_decisions(live_prices):
         report.append({
             "symbol": sym,
             "hours_ago": hours_elapsed,
+            "trade_status": d.get("trade_status", "OPEN"),
             "price_then": entry,
             "price_now": cur,
             "actual_move_pct": change_pct,
-            "your_past_reasoning": d.get("reasoning", "")[:250],
+            "your_past_reasoning": d.get("reasoning", "")[:220],
         })
     return report
 
@@ -371,7 +502,6 @@ def evaluate_past_decisions(live_prices):
 #  اكتشاف النماذج المتاحة وعقل الذكاء الاصطناعي الحر (Gemini)
 # ------------------------------------------------------------
 def discover_available_models():
-    """يجلب قائمة النماذج الفعلية المتاحة لمفتاح API ويرتبها للسرعة والاستقرار."""
     global _discovered_models
     if _discovered_models is not None:
         return _discovered_models
@@ -417,9 +547,10 @@ def discover_available_models():
 
 GEMINI_SYSTEM = (
     "أنت عقل ذكاء اصطناعي مستقل ذاتي التفكير والتعلم في أسواق العملات الرقمية (Spot). "
-    "لم تُفرض عليك أي استراتيجية مسبقة. مهمتك أن تقرأ بيانات السوق الخام ونتائج قراراتك السابقة، "
-    "تستنتج بنفسك ما الذي ينجح وما يفشل في السوق، تطور مفكرتك الاستراتيجية لنفسك، "
-    "وتقرر بحرية تامة ما إذا كانت هناك فرص تستحق التنبيه أم لا. "
+    "تم تزويدك بمؤشرات فنية دقيقة (RSI، مستويات الدعم والمقاومة الحقيقية، ونسبة ضغط المشترين) "
+    "عبر ثلاثة إطارات زمنية (15 دقيقة لتأكيد نقطة الدخول، 1 ساعة، و4 ساعات للاتجاه)، "
+    "بالإضافة إلى سجل نتائج صفقاتك الفعلية (HIT_TP1 / HIT_TP2 / HIT_SL). "
+    "فكر بحرية واستنتج القواعد الأنجح، وضع أهدافاً واقعية مبنية على مستويات المقاومة والدعم. "
     "أرجع JSON صالحاً فقط."
 )
 
@@ -466,18 +597,19 @@ def ask_gemini_autonomous(batch_data, past_report, fng, news):
         "actual_outcomes_of_your_past_decisions": past_report if past_report else "لا توجد قرارات سابقة بعد",
         "market_sentiment_fng": fng,
         "latest_crypto_headlines": news,
-        "raw_market_candidates": batch_data,
+        "top_active_market_candidates": batch_data,
     }
 
     prompt = (
-        "أمامك بيانات السوق الخام ونتائج قراراتك السابقة ومفكرتك الذاتية:\n\n"
+        "أمامك أنشط العملات في السوق مزودة بالمؤشرات الفنية (RSI، الدعم والمقاومة، ضغط الشراء) على فريمات 15m و 1h و 4h، "
+        "مع النتائج الفعلية لصفقاتك السابقة ومفكرتك الذاتية:\n\n"
         + json.dumps(payload_data, ensure_ascii=False)
         + "\n\nالمطلوب منك:\n"
-        "1. راجع نتائج قراراتك السابقة في السوق الفعلي (إن وجدت) وقارنها بمفكرتك السابقة.\n"
-        "2. فكر بعقلك الخاص، حلل الأرقام الخام للعملات المعروضة كما تراها، واستنتج ما ينجح وما يفشل.\n"
-        "3. اكتب في (updated_ai_notes) خلاصة ما تعلمته وقواعدك الاستراتيجية التي ابتكرتها لنفسك لتستخدمها في الدورات القادمة (بالعربية، بحد أقصى 600 حرف).\n"
-        f"4. في (opportunities): قيّم العملات المعروضة؛ وإذا وجدت فرصة تقتنع بها تماماً (confidence_score >= {MIN_AI_SCORE}) "
-        "اجعل approve = true، واذكر اسم الاستراتيجية التي ابتكرتها لها، وتحليلك، ومخاطرها، ومنطقة الدخول والأهداف ووقف الخسارة المنطقية وفق رؤيتك. "
+        "1. راجع نتائج صفقاتك السابقة (خاصة HIT_TP1 و HIT_TP2 مقابل HIT_SL) وقارنها بمفكرتك السابقة.\n"
+        "2. حلل المؤشرات الفنية عبر الفريمات الثلاثة (استخدم 15m للتأكد من جودة نقطة الدخول وقربها من الدعم وعدم وجود تشبع شرائي).\n"
+        "3. اكتب في (updated_ai_notes) خلاصة ما تعلمته وقواعدك الاستراتيجية المحدثة لنفسك (بالعربية، بحد أقصى 600 حرف).\n"
+        f"4. في (opportunities): إذا وجدت فرصة تقتنع بها بقوة (confidence_score >= {MIN_AI_SCORE}) "
+        "اجعل approve = true، وحدد أهدافاً واقعية تحترم مستويات المقاومة القريبة ووقف خسارة يحترم الدعم. "
         "وإذا لم تقتنع بأي عملة اجعل approve = false أو اترك القائمة فارغة."
     )
 
@@ -622,12 +754,13 @@ def build_signal_message(opp, coin_info, price, fng):
 # ------------------------------------------------------------
 #  دورة التشغيل الرئيسية
 # ------------------------------------------------------------
-def fetch_coin_raw_pack(coin):
+def fetch_coin_technical_pack(coin):
     v = coin["venues"][0]
-    c1 = fetch_raw_candles(v, "1h", limit=48)
+    c1 = fetch_raw_candles(v, "1h", limit=36)
     if not c1:
         return None
-    c4 = fetch_raw_candles(v, "4h", limit=36)
+    c15 = fetch_raw_candles(v, "15m", limit=32)
+    c4 = fetch_raw_candles(v, "4h", limit=30)
     return {
         "symbol": coin["base"],
         "exchanges": [x["name"] for x in coin["venues"]],
@@ -636,8 +769,9 @@ def fetch_coin_raw_pack(coin):
         "volume_24h_usd": round(coin["total_vol"], 0),
         "high_24h": v["high_24h"],
         "low_24h": v["low_24h"],
-        "timeframe_1h_raw": summarize_raw_series(c1),
-        "timeframe_4h_raw": summarize_raw_series(c4) if c4 else "unavailable",
+        "tf_15m_entry_timing": summarize_technical_series(c15) if c15 else "unavailable",
+        "tf_1h_technical": summarize_technical_series(c1),
+        "tf_4h_trend": summarize_technical_series(c4) if c4 else "unavailable",
     }
 
 
@@ -647,62 +781,59 @@ def scan_once():
     universe, live_prices = get_all_markets()
     log.info("العملات المؤهلة (سيولة >= %s$): %s عملة", f"{MIN_QUOTE_VOLUME:,}", len(universe))
 
-    # 1. تقييم نتائج القرارات السابقة للتعلم الذاتي
+    # 1. متابعة الصفقات المفتوحة وإرسال تنبيهات TP1 / TP2 / SL
+    monitor_active_trades(live_prices)
+
+    # 2. تقييم نتائج القرارات السابقة للتعلم الذاتي
     past_report = evaluate_past_decisions(live_prices)
     if past_report:
         log.info("تمت مراجعة %s قرارات سابقة لعرض نتائجها على الذكاء الاصطناعي.", len(past_report))
 
-    # 2. ترتيب العملات مع إعطاء الأولوية لما لم يُفحص في الدورة السابقة
-    if pending_scan:
-        pset = set(pending_scan)
-        universe.sort(key=lambda c: c["base"] not in pset)
-
+    # 3. اختيار أنشط 20 عملة في السوق حسب مؤشر النشاط والسيولة الذكي
     todo = [c for c in universe if (now - last_signal_time.get(c["base"], 0)) >= COOLDOWN_SECONDS]
     target_count = BATCH_SIZE * MAX_BATCHES_PER_SCAN
     selected_coins = todo[:target_count]
     pending_scan[:] = [c["base"] for c in todo[target_count:]]
 
-    # 3. جلب البيانات الخام بالتوازي
-    raw_packs = []
+    # 4. جلب البيانات والمؤشرات الفنية بالتوازي عبر الفريمات الثلاثة
+    tech_packs = []
     coin_map = {c["base"]: c for c in selected_coins}
     with ThreadPoolExecutor(max_workers=FETCH_WORKERS) as pool:
-        futures = [pool.submit(fetch_coin_raw_pack, c) for c in selected_coins]
+        futures = [pool.submit(fetch_coin_technical_pack, c) for c in selected_coins]
         for fut in futures:
             if time.time() - RUN_START > SCAN_PHASE_BUDGET:
                 break
             try:
                 res = fut.result(timeout=15)
                 if res:
-                    raw_packs.append(res)
+                    tech_packs.append(res)
             except Exception:
                 pass
 
-    log.info("تم تجهيز البيانات الخام لـ %s عملة لإرسالها إلى عقل الذكاء الاصطناعي.", len(raw_packs))
-    if not raw_packs:
+    log.info("تم تجهيز المؤشرات الفنية (15m + 1h + 4h) لـ %s عملة نشطة.", len(tech_packs))
+    if not tech_packs:
         return
 
     fng = get_fng()
     news = fetch_general_news()
 
-    # 4. التفكير والتحليل الجماعي الحر عبر Gemini
+    # 5. التفكير والتحليل الجماعي الحر عبر Gemini
     ai_calls = approved_count = 0
-    for i in range(0, len(raw_packs), BATCH_SIZE):
+    for i in range(0, len(tech_packs), BATCH_SIZE):
         if _gemini_blocked or time_left() < MIN_TIME_FOR_AI_CALL + 10:
             break
-        batch = raw_packs[i:i + BATCH_SIZE]
+        batch = tech_packs[i:i + BATCH_SIZE]
         ai_calls += 1
         log.info("إرسال الدفعة %s إلى Gemini للتفكير والتحليل (%s عملات)...", ai_calls, len(batch))
         result = ask_gemini_autonomous(batch, past_report, fng, news)
         if not result:
             continue
 
-        # تحديث مفكرة العقل الذاتية
         new_notes = (result.get("updated_ai_notes") or "").strip()
         if new_notes:
             ai_notes = new_notes
             log.info("🧠 حدّث الذكاء الاصطناعي مفكرته الذاتية: %s", ai_notes)
 
-        # فحص الفرص التي اعتمدها الذكاء الاصطناعي
         for opp in result.get("opportunities") or []:
             sym = str(opp.get("symbol", "")).upper().strip()
             score = int(opp.get("confidence_score") or 0)
@@ -714,15 +845,27 @@ def scan_once():
             msg = build_signal_message(opp, c_info, price, fng)
             if send_telegram(msg):
                 approved_count += 1
-                last_signal_time[sym] = time.time()
+                ts = int(time.time())
+                last_signal_time[sym] = ts
                 past_decisions.append({
                     "symbol": sym,
-                    "timestamp": int(time.time()),
+                    "timestamp": ts,
                     "price_at_decision": price,
+                    "trade_status": "OPEN",
                     "strategy": opp.get("own_strategy_name", ""),
                     "reasoning": opp.get("reasoning_ar", ""),
                 })
-                log.info("✅ اعتمد الذكاء الاصطناعي فرصة على %s (قناعة %s/10) وأرسلها.", sym, score)
+                active_trades.append({
+                    "symbol": sym,
+                    "timestamp": ts,
+                    "entry_price": price,
+                    "target_1": float(opp.get("target_1") or 0),
+                    "target_2": float(opp.get("target_2") or 0),
+                    "stop_loss": float(opp.get("stop_loss") or 0),
+                    "tp1_notified": False,
+                    "status": "OPEN",
+                })
+                log.info("✅ اعتمد الذكاء الاصطناعي فرصة على %s (قناعة %s/10) وأرسلها وأضافها للمراقبة.", sym, score)
 
         save_state()
 
@@ -742,7 +885,7 @@ def main():
     watchdog = threading.Timer(HARD_KILL_SECONDS, _watchdog)
     watchdog.daemon = True
     watchdog.start()
-    log.info("تشغيل البوت المستقل ذاتي التفكير والتعلم | Binance + Gate.io")
+    log.info("تشغيل البوت المستقل المطور V2 | Binance + Gate.io")
     load_state()
     try:
         scan_once()
