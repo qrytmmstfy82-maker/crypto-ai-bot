@@ -1,11 +1,10 @@
 # -*- coding: utf-8 -*-
 """
-بوت الذكاء الاصطناعي المستقل - الإصدار V3 (رادار القوة النسبية والانفجارات السعرية)
+بوت الذكاء الاصطناعي المستقل - الإصدار V3.1 (صائد بداية الانطلاق السعري)
+- يستبعد تماماً أي عملة صعدت أكثر من +12% في 24 ساعة لمنع الدخول المتأخر بعد فوات الأوان.
+- يقتنص الصواريخ السعرية في بدايتها (+2% إلى +12% مع انفجار فوليوم مفاجئ على 15m/1h).
 - يقارن كل عملة بأداء البيتكوين (BTC/USDT) لاقتناص العملات الصاعدة عكس التيار.
-- يكتشف بدايات الانطلاق السعري والسيولة المفاجئة (Rocket Moves) قبل فوات الأوان.
-- يصنّف مستوى الخطر بوضوح لكل صفقة (منخفض / متوسط / مرتفع جداً - مضاربة صاروخية).
-- يمنع تضارب الأسماء بين المنصات (مثل مشكلة LIT) بمطابقة السعر الفعلي.
-- يجمع كل فرص الدورة في رسالة واحدة منظمة ويحتفظ بذاكرة state.json بالكامل.
+- يجمع الفرص العادية والصاروخية في رسالة واحدة مع توضيح مستوى الخطر لكل صفقة.
 """
 
 import os
@@ -42,6 +41,7 @@ GEMINI_FALLBACK_MODELS = [
 IGNORED_MODELS = {"gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash", "gemini-1.5-pro"}
 
 MIN_AI_SCORE = 7                 # الحد الأدنى لدرجة القناعة (7/10 فأكثر)
+MAX_24H_PUMP_PCT = 12.0          # حظر أي عملة صعدت أكثر من +12% في 24 ساعة (لا ملاحقة للقمم)
 BATCH_SIZE = 10                  # 10 عملات في كل طلب
 MAX_BATCHES_PER_SCAN = 2         # دفعتان = أنشط 20 عملة في السوق
 GEMINI_MIN_INTERVAL = 6.0
@@ -165,7 +165,7 @@ def save_state():
 
 
 # ------------------------------------------------------------
-#  الشبكة وجلب بيانات السوق ورادار القوة النسبية والصواريخ
+#  الشبكة وجلب بيانات السوق ورادار بداية الانطلاق
 # ------------------------------------------------------------
 def _throttle():
     global _last_request_at
@@ -206,28 +206,28 @@ def is_excluded(base, last, high, low):
         return False
 
 
-def compute_rocket_and_rs_score(venues, total_vol, btc_pct_24h):
-    """يقيس القوة النسبية مقارنة بالبيتكوين + بدايات الانطلاق السعري (Rocket Radar)."""
+def compute_early_rocket_and_rs_score(venues, total_vol, btc_pct_24h):
+    """يعطي الأولوية للعملات في بداية الانطلاق (+2% إلى +12%) والعملات المقاومة لهبوط البيتكوين."""
     v = venues[0]
     last, high, low = v["last"], v["high_24h"], v["low_24h"]
     pct_24h = v["pct_24h"]
     rng = (high - low) / low * 100 if low > 0 else 0
     pos_in_range = (last - low) / (high - low) if high > low else 0.5
 
-    # 1. القوة النسبية مقابل البيتكوين (إذا البيتكوين نازل والعملة طالعة أو صامدة)
+    # 1. القوة النسبية مقابل البيتكوين (سقف محكوم حتى لا يطارد القمم)
     rel_strength = pct_24h - btc_pct_24h
-    rs_score = max(0.0, min(rel_strength / 3.0, 5.0))
+    rs_score = max(0.0, min(rel_strength / 2.5, 4.5))
 
-    # 2. نقاط السيولة والتذبذب
+    # 2. نقاط السيولة
     vol_score = min(total_vol / 5_000_000, 4.5)
-    move_score = min(rng / 5.0, 4.0)
 
-    # 3. مكافأة بداية الصاروخ (صعود +4% إلى +35% مع تمركز في الثلث العلوي للقناة اليومية)
-    rocket_bonus = 3.0 if (4.0 <= pct_24h <= 40.0 and pos_in_range >= 0.65) else 0.0
-    # 4. مكافأة الارتداد المبكر من القاع
-    bounce_bonus = 2.0 if (-5.0 <= pct_24h < 4.0 and 0.20 <= pos_in_range <= 0.60) else 0.0
+    # 3. مكافأة "بداية الصاروخ": صعود مبكر بين +2% و +12% فقط مع اختراق النصف العلوي للقناة
+    early_rocket_bonus = 4.0 if (2.0 <= pct_24h <= MAX_24H_PUMP_PCT and pos_in_range >= 0.65) else 0.0
 
-    return round(rs_score + vol_score + move_score + rocket_bonus + bounce_bonus, 3)
+    # 4. مكافأة الارتداد الآمن من القاع
+    bounce_bonus = 2.5 if (-6.0 <= pct_24h < 2.0 and 0.15 <= pos_in_range <= 0.55 and rng >= 3.0) else 0.0
+
+    return round(rs_score + vol_score + early_rocket_bonus + bounce_bonus, 3)
 
 
 def get_all_markets():
@@ -252,8 +252,10 @@ def get_all_markets():
             if base == "BTC":
                 btc_benchmark = {"price": last, "pct_24h": pct_24h, "high_24h": high, "low_24h": low}
 
-            if is_excluded(base, last, high, low) or vol < MIN_QUOTE_VOLUME:
+            # استبعاد العملات المستقرة والرافعة والسيولة الضعيفة وأي عملة طارت أكثر من +12%
+            if is_excluded(base, last, high, low) or vol < MIN_QUOTE_VOLUME or pct_24h > MAX_24H_PUMP_PCT:
                 continue
+
             merged.setdefault(base, []).append({
                 "name": "Binance", "pair": sym, "base": base,
                 "last": last, "pct_24h": pct_24h,
@@ -278,11 +280,9 @@ def get_all_markets():
             if base == "BTC" and btc_benchmark["price"] == 0:
                 btc_benchmark = {"price": last, "pct_24h": pct_24h, "high_24h": high, "low_24h": low}
 
-            if is_excluded(base, last, high, low) or vol < MIN_QUOTE_VOLUME:
+            if is_excluded(base, last, high, low) or vol < MIN_QUOTE_VOLUME or pct_24h > MAX_24H_PUMP_PCT:
                 continue
 
-            # حماية من تضارب الأسماء بين Binance و Gate.io (مثل LIT):
-            # إذا كانت العملة موجودة في Binance بسعر مختلف بأكثر من 5%، نتجاهل سعر Gate.io لنفس الرمز
             existing = merged.get(base)
             if existing and existing[0]["last"] > 0:
                 diff_ratio = abs(last - existing[0]["last"]) / existing[0]["last"]
@@ -300,6 +300,9 @@ def get_all_markets():
     universe = []
     btc_pct = btc_benchmark["pct_24h"]
     for base, venues in merged.items():
+        # تأكيد إضافي أن أعلى نسبة صعود عبر أي منصة للعملة لا تتجاوز +12%
+        if any(v["pct_24h"] > MAX_24H_PUMP_PCT for v in venues):
+            continue
         venues.sort(key=lambda v: v["vol_24h"], reverse=True)
         total_vol = sum(v["vol_24h"] for v in venues)
         universe.append({
@@ -307,7 +310,7 @@ def get_all_markets():
             "venues": venues,
             "total_vol": total_vol,
             "rel_strength_vs_btc": round(venues[0]["pct_24h"] - btc_pct, 2),
-            "activity_score": compute_rocket_and_rs_score(venues, total_vol, btc_pct),
+            "activity_score": compute_early_rocket_and_rs_score(venues, total_vol, btc_pct),
         })
     universe.sort(key=lambda x: x["activity_score"], reverse=True)
     return universe, live_prices, btc_benchmark
@@ -571,10 +574,10 @@ def discover_available_models():
 
 GEMINI_SYSTEM = (
     "أنت عقل ذكاء اصطناعي مستقل ذاتي التفكير والتعلم في أسواق العملات الرقمية (Spot). "
-    "مهمتك المزدوجة:\n"
-    "1) اقتناص العملات ذات 'القوة النسبية' (Relative Strength) التي تصعد وتجذب سيولة حقيقية حتى لو كان البيتكوين (BTC) هابطاً.\n"
-    "2) رصد 'الانفجارات السعرية الصاروخية' (Rocket Pumps) في بدايتها عند دخول فوليوم ضخم مفاجئ (أكثر من 2.5x المتوسط) مع اختراق مقاومة.\n"
-    "يجب عليك تحديد مستوى الخطر بوضوح لكل فرصة تختارها: 'منخفض' أو 'متوسط' أو 'مرتفع جداً - مضاربة صاروخية'. "
+    "ممنوع تماماً ترشيح أي عملة صعدت بالفعل بأكثر من +12%؛ مهمتك هي اقتناص الفرص في بدايتها فقط:\n"
+    "1) صفقات عادية آمنة: عملات ذات قوة نسبية تتفوق على البيتكوين أو ترتد من دعم قوي مع ضغط شراء مؤسسي.\n"
+    "2) بداية الصواريخ السعرية (Early Rocket Moves): عملات لم تصعد بعد أكثر من +2% إلى +12% لكن دخلها للتو فوليوم انفجاري مفاجئ (أكثر من 2.5x المتوسط) على فريم 15 دقيقة وساعة وتخترق مقاومة.\n"
+    "حدد مستوى الخطر بدقة لكل فرصة: 'منخفض' أو 'متوسط' أو 'مرتفع جداً - مضاربة صاروخية'. "
     "أرجع JSON صالحاً فقط."
 )
 
@@ -627,16 +630,16 @@ def ask_gemini_autonomous(batch_data, past_report, fng, news, btc_benchmark):
         "actual_outcomes_of_your_past_decisions": past_report if past_report else "لا توجد قرارات سابقة بعد",
         "market_sentiment_fng": fng,
         "latest_crypto_headlines": news,
-        "top_active_market_candidates": batch_data,
+        "early_stage_market_candidates": batch_data,
     }
 
     prompt = (
-        "أمامك بيانات السوق المرجعية للبيتكوين (btc_market_benchmark) وأنشط العملات في السوق مزودة بالمؤشرات الفنية (15m, 1h, 4h):\n\n"
+        "أمامك مرجع البيتكوين (btc_market_benchmark) وعملات لم تتجاوز +12% صعوداً في 24 ساعة مزودة بالمؤشرات الفنية (15m, 1h, 4h):\n\n"
         + json.dumps(payload_data, ensure_ascii=False)
         + "\n\nالمطلوب منك:\n"
-        "1. قارن حركة كل عملة بحركة البيتكوين (rel_strength_vs_btc): لا ترفض السوق لمجرد هبوط البيتكوين؛ بل ابحث عن العملات التي تصعد بقوة وتخالف هبوطه.\n"
-        "2. راقب إشارات الانطلاق الصاروخي (is_rocket_move = true): إذا لاحظت عملة يدخلها فوليوم مفاجئ ضخم على 15m أو 1h وتخترق مقاومة وقد تحقق صعوداً قوياً (20% إلى 100%)، اعرضها مع تنبيه واضح بأنها (مرتفع جداً - مضاربة صاروخية) وضع وقف خسارة صارم.\n"
-        "3. في (risk_level) اكتب أحد التصنيفات الثلاثة بدقة: 'منخفض' أو 'متوسط' أو 'مرتفع جداً - مضاربة صاروخية'.\n"
+        "1. اجمع في اختياراتك بين الصفقات العادية المتوازنة وبين العملات التي تظهر بداية انفجار فوليوم على 15m/1h قبل أن تطير.\n"
+        "2. قارن كل عملة بحركة البيتكوين (rel_strength_vs_btc)؛ واقتنص العملات الصاعدة رغم ضعف السوق.\n"
+        "3. إذا كانت العملة بداية صاروخ سعري (فوليوم مفاجئ >= 2.5x على 15m/1h مع اختراق مقاومة)، اجعل is_rocket_move = true و risk_level = 'مرتفع جداً - مضاربة صاروخية'.\n"
         "4. اكتب في (updated_ai_notes) خلاصة ما تعلمته وقواعدك الاستراتيجية المحدثة (بالعربية، بحد أقصى 600 حرف).\n"
         f"5. اعتمد فقط الفرص التي تقتنع بها بقوة (confidence_score >= {MIN_AI_SCORE})."
     )
@@ -768,10 +771,10 @@ def send_telegram(text):
 def _risk_badge(risk_level, is_rocket):
     rl = str(risk_level or "")
     if is_rocket or "مرتفع" in rl or "صاروخ" in rl:
-        return f"🚀🔴 <b>مضاربة صاروخية — خطر مرتفع جداً</b> ({html.escape(rl)})"
+        return f"🚀🔴 <b>بداية صاروخ سعري — خطر مرتفع جداً</b>"
     if "متوسط" in rl:
-        return f"🟡 <b>خطر متوسط</b> ({html.escape(rl)})"
-    return f"🟢 <b>خطر منخفض / آمن نسبياً</b> ({html.escape(rl)})"
+        return f"🟡 <b>صفقة متوازنة — خطر متوسط</b>"
+    return f"🟢 <b>صفقة عادية — خطر منخفض / آمن نسبياً</b>"
 
 
 def format_single_opportunity_block(index, item):
@@ -784,6 +787,7 @@ def format_single_opportunity_block(index, item):
     vols = " | ".join(f"{v['name']}: {fmt_money(v['vol_24h'])}" for v in coin_info["venues"])
     t1, t2, sl = opp.get("target_1", 0), opp.get("target_2", 0), opp.get("stop_loss", 0)
     rs_val = coin_info.get("rel_strength_vs_btc", 0)
+    day_pct = coin_info["venues"][0]["pct_24h"]
     badge = _risk_badge(opp.get("risk_level"), opp.get("is_rocket_move"))
 
     return (
@@ -791,7 +795,7 @@ def format_single_opportunity_block(index, item):
         f"{badge}\n"
         f"💡 <b>الاستراتيجية:</b> {html.escape(str(opp.get('own_strategy_name', '')))}\n"
         f"🏦 <b>المنصة:</b> {html.escape(names)} | 💧 {html.escape(vols)}\n"
-        f"💵 <b>السعر:</b> {fmt_price(price)} | ⚡ <b>القوة مقابل BTC:</b> {rs_val:+.1f}%\n"
+        f"💵 <b>السعر:</b> {fmt_price(price)} ({day_pct:+.1f}% اليوم) | ⚡ <b>مقابل BTC:</b> {rs_val:+.1f}%\n"
         f"📊 <b>التحليل:</b> {html.escape(str(opp.get('reasoning_ar', '')))}\n"
         f"⚠️ <b>تحذير المخاطر:</b> {html.escape(str(opp.get('risk_ar', '')))}\n"
         f"🎯 <b>الخطة:</b> دخول <code>{html.escape(str(opp.get('entry_zone', '')))}</code>\n"
@@ -806,7 +810,7 @@ def build_cycle_digest_message(approved_items, fng, btc_benchmark):
     btc_txt = f"${btc_benchmark['price']:,.0f} ({btc_benchmark['pct_24h']:+.2f}%)" if btc_benchmark.get("price") else "غير متاح"
 
     header = (
-        f"🧠 <b>رادار الذكاء الاصطناعي ({len(approved_items)} فرص)</b>\n"
+        f"🧠 <b>رادار الفرص المبكرة ({len(approved_items)} فرص)</b>\n"
         f"₿ <b>البيتكوين (24س):</b> {btc_txt} | 😨 <b>الخوف والطمع:</b> {html.escape(fng_txt)}\n"
         f"🕒 {now}\n"
         f"━━━━━━━━━━━━━━━\n"
@@ -851,8 +855,8 @@ def scan_once():
     global ai_notes
     now = time.time()
     universe, live_prices, btc_benchmark = get_all_markets()
-    log.info("العملات المؤهلة (سيولة >= %s$): %s عملة | BTC: %s$",
-             f"{MIN_QUOTE_VOLUME:,}", len(universe), f"{btc_benchmark['price']:,.0f}")
+    log.info("العملات المؤهلة (صعود <= %s%% | سيولة >= %s$): %s عملة | BTC: %s$",
+             MAX_24H_PUMP_PCT, f"{MIN_QUOTE_VOLUME:,}", len(universe), f"{btc_benchmark['price']:,.0f}")
 
     # 1. متابعة الصفقات المفتوحة وإرسال تحديث مجمّع عند وجود أهداف محققة
     monitor_active_trades(live_prices)
@@ -862,7 +866,7 @@ def scan_once():
     if past_report:
         log.info("تمت مراجعة %s قرارات سابقة لعرض نتائجها على الذكاء الاصطناعي.", len(past_report))
 
-    # 3. اختيار أنشط 20 عملة في السوق حسب مؤشر القوة النسبية والانطلاق الصاروخي
+    # 3. اختيار أنشط 20 عملة في بداية الانطلاق أو الارتداد
     todo = [c for c in universe if (now - last_signal_time.get(c["base"], 0)) >= COOLDOWN_SECONDS]
     target_count = BATCH_SIZE * MAX_BATCHES_PER_SCAN
     selected_coins = todo[:target_count]
@@ -916,15 +920,19 @@ def scan_once():
             if not opp.get("approve") or score < MIN_AI_SCORE or sym not in coin_map or sym in seen_in_cycle:
                 continue
 
-            seen_in_cycle.add(sym)
+            # حماية برمجية إضافية لمنع أي عملة صعدت أكثر من +12%
             c_info = coin_map[sym]
+            if c_info["venues"][0]["pct_24h"] > MAX_24H_PUMP_PCT:
+                continue
+
+            seen_in_cycle.add(sym)
             price = c_info["venues"][0]["last"]
             approved_items.append({
                 "opp": opp,
                 "coin_info": c_info,
                 "price": price,
             })
-            log.info("✅ اعتمد الذكاء الاصطناعي فرصة على %s (قناعة %s/10 | خطر: %s).",
+            log.info("✅ اعتمد الذكاء الاصطناعي فرصة مبكرة على %s (قناعة %s/10 | خطر: %s).",
                      sym, score, opp.get("risk_level"))
 
     # 6. إرسال جميع الفرص المعتمدة في رسالة واحدة مجمّعة وتسجيلها في الذاكرة
@@ -958,7 +966,7 @@ def scan_once():
                 })
             save_state()
 
-    log.info("انتهت الدورة - طلبات Gemini: %s | إشارات مجمّعة في رسالة واحدة: %s | الوقت %.0f ث",
+    log.info("انتهت الدورة - طلبات Gemini: %s | إشارات مبكرة مجمّعة: %s | الوقت %.0f ث",
              ai_calls, len(approved_items), time.time() - RUN_START)
 
 
@@ -974,7 +982,7 @@ def main():
     watchdog = threading.Timer(HARD_KILL_SECONDS, _watchdog)
     watchdog.daemon = True
     watchdog.start()
-    log.info("تشغيل البوت المستقل المطور V3 (رادار القوة النسبية والصواريخ) | Binance + Gate.io")
+    log.info("تشغيل البوت المستقل V3.1 (صائد بداية الانطلاق السعري) | Binance + Gate.io")
     load_state()
     try:
         scan_once()
