@@ -30,26 +30,27 @@ GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 STATE_FILE = os.environ.get("STATE_FILE") or os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "state.json")
 
-# ---- الذكاء الاصطناعي ----
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "").strip() or "gemini-3.5-flash"
+# ---- الذكاء الاصطناعي (مرتب للسرعة مع الإبقاء على gemini-3.5-flash) ----
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "").strip() or "gemini-3.1-flash-lite-preview"
 GEMINI_FALLBACK_MODELS = [
     "gemini-3-flash-preview",
-    "gemini-3.1-flash-lite-preview",
+    "gemini-3.5-flash",
     "gemini-3.1-pro-preview",
-    "gemini-3-pro-preview",
 ]
+IGNORED_MODELS = {"gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash", "gemini-1.5-pro"}
+
 MIN_AI_SCORE = 7                 # لا يرسل إلا الفرص التي يقتنع بها بقوة (7/10 فأكثر)
 BATCH_SIZE = 10                  # 10 عملات في كل طلب لتقليل عدد الطلبات وتجنب الحظر
 MAX_BATCHES_PER_SCAN = 2         # دفعتان فقط = 20 عملة كاملة في طلبين سريعين
-GEMINI_MIN_INTERVAL = 12.5
-GEMINI_TIMEOUT = 40
-GEMINI_RATE_LIMIT_WAIT = 20
+GEMINI_MIN_INTERVAL = 6.0
+GEMINI_TIMEOUT = 25
+GEMINI_RATE_LIMIT_WAIT = 8
 
 # ---- الميزانية الزمنية ----
-TOTAL_TIME_BUDGET = 270
-SCAN_PHASE_BUDGET = 120
-MIN_TIME_FOR_AI_CALL = 35
-HARD_KILL_SECONDS = 300
+TOTAL_TIME_BUDGET = 240
+SCAN_PHASE_BUDGET = 100
+MIN_TIME_FOR_AI_CALL = 25
+HARD_KILL_SECONDS = 280
 
 # ---- المنصات والبيانات ----
 BINANCE_BASES = ["https://data-api.binance.vision", "https://api.binance.com"]
@@ -370,12 +371,16 @@ def evaluate_past_decisions(live_prices):
 #  اكتشاف النماذج المتاحة وعقل الذكاء الاصطناعي الحر (Gemini)
 # ------------------------------------------------------------
 def discover_available_models():
-    """يجلب قائمة النماذج الفعلية المتاحة لمفتاح API حتى لا يحدث خطأ 404 أبداً."""
+    """يجلب قائمة النماذج الفعلية المتاحة لمفتاح API ويرتبها للسرعة والاستقرار."""
     global _discovered_models
     if _discovered_models is not None:
         return _discovered_models
 
-    preferred = [GEMINI_MODEL] + GEMINI_FALLBACK_MODELS
+    preferred = []
+    for m in [GEMINI_MODEL] + GEMINI_FALLBACK_MODELS:
+        if m and m not in preferred and m not in IGNORED_MODELS:
+            preferred.append(m)
+
     try:
         r = requests.get(
             "https://generativelanguage.googleapis.com/v1beta/models",
@@ -387,15 +392,21 @@ def discover_available_models():
             for m in r.json().get("models") or []:
                 methods = m.get("supportedGenerationMethods") or []
                 name = (m.get("name") or "").replace("models/", "")
-                if "generateContent" in methods and "gemini" in name and "embedding" not in name and "image" not in name and "tts" not in name:
+                if (
+                    "generateContent" in methods
+                    and "gemini" in name
+                    and name not in IGNORED_MODELS
+                    and "embedding" not in name
+                    and "image" not in name
+                    and "tts" not in name
+                ):
                     available.append(name)
             if available:
-                # ترتيب النماذج المتاحة بحيث تأتي النماذج المفضلة أولاً ثم Flash ثم البقية
                 ordered = [m for m in preferred if m in available]
                 flash_others = [m for m in available if m not in ordered and "flash" in m]
                 rest = [m for m in available if m not in ordered and m not in flash_others]
-                _discovered_models = (ordered + flash_others + rest)[:5]
-                log.info("النماذج المتاحة في حسابك: %s", ", ".join(_discovered_models))
+                _discovered_models = (ordered + flash_others + rest)[:4]
+                log.info("النماذج النشطة المرتبة: %s", ", ".join(_discovered_models))
                 return _discovered_models
     except Exception as e:
         log.warning("تعذر جلب قائمة النماذج تلقائياً: %s", type(e).__name__)
