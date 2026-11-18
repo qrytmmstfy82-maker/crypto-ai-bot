@@ -18,6 +18,9 @@ GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "").strip() or "gemini-3.1-flash-l
 GEMINI_FALLBACK_MODELS = ["gemini-3-flash-preview", "gemini-3.5-flash", "gemini-3.1-pro-preview"]
 IGNORED_MODELS = {"gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash", "gemini-1.5-pro"}
 
+BINANCE_API = "https://data-api.binance.vision"
+GATE_API = "https://api.gateio.ws/api/v4"
+
 DEFAULT_CAPITAL_USD = 5000.0
 RISK_PER_TRADE_PCT = 1.5
 MAX_POSITION_PCT = 25.0
@@ -42,7 +45,7 @@ log = logging.getLogger("SniperV7")
 
 SESSION = requests.Session()
 SESSION.mount("https://", HTTPAdapter(pool_connections=25, pool_maxsize=25, max_retries=2))
-SESSION.headers.update({"User-Agent": "SniperProMaxV7/1.0"})
+SESSION.headers.update({"User-Agent": "SniperProMaxV7/1.1"})
 GEMINI_CALL_COUNT = 0
 
 
@@ -175,14 +178,14 @@ def process_telegram_commands(state):
 def get_market_regime():
     btc_24h, btc_1h, btc_price, fng_val, fng_label = 0.0, 0.0, 0.0, 50, "Neutral"
     try:
-        r = SESSION.get("https://api.binance.com/api/v3/ticker/24hr", params={"symbol": "BTCUSDT"}, timeout=10)
+        r = SESSION.get(f"{BINANCE_API}/api/v3/ticker/24hr", params={"symbol": "BTCUSDT"}, timeout=10)
         if r.ok:
             d = r.json()
             btc_24h, btc_price = float(d.get("priceChangePercent", 0)), float(d.get("lastPrice", 0))
     except Exception:
         pass
     try:
-        r = SESSION.get("https://api.binance.com/api/v3/klines", params={"symbol": "BTCUSDT", "interval": "1h", "limit": 2}, timeout=10)
+        r = SESSION.get(f"{BINANCE_API}/api/v3/klines", params={"symbol": "BTCUSDT", "interval": "1h", "limit": 2}, timeout=10)
         if r.ok and len(r.json()) >= 2:
             kl = r.json()
             open_1h, close_1h = float(kl[-1][1]), float(kl[-1][4])
@@ -218,7 +221,7 @@ def is_valid_base(base):
 def fetch_all_tickers():
     binance_map, gate_map = {}, {}
     try:
-        r = SESSION.get("https://api.binance.com/api/v3/ticker/24hr", timeout=15)
+        r = SESSION.get(f"{BINANCE_API}/api/v3/ticker/24hr", timeout=15)
         if r.ok:
             for item in r.json():
                 sym = item.get("symbol", "")
@@ -227,10 +230,10 @@ def fetch_all_tickers():
                     vol, price = float(item.get("quoteVolume", 0)), float(item.get("lastPrice", 0))
                     if is_valid_base(base) and price > 0 and vol >= MIN_VOLUME_USD:
                         binance_map[base] = {"symbol": sym, "price": price, "chg_24h": float(item.get("priceChangePercent", 0)), "vol_usd": vol}
-    except Exception:
-        pass
+    except Exception as e:
+        log.warning(f"تعذر جلب Binance: {e}")
     try:
-        r = SESSION.get("https://api.gateio.ws/api/v4/spot/tickers", timeout=15)
+        r = SESSION.get(f"{GATE_API}/spot/tickers", timeout=15)
         if r.ok:
             for item in r.json():
                 pair = item.get("currency_pair", "")
@@ -239,8 +242,8 @@ def fetch_all_tickers():
                     vol, price = float(item.get("quote_volume", 0)), float(item.get("last", 0))
                     if is_valid_base(base) and price > 0 and vol >= MIN_VOLUME_USD:
                         gate_map[base] = {"pair": pair, "price": price, "chg_24h": float(item.get("change_percentage", 0)), "vol_usd": vol}
-    except Exception:
-        pass
+    except Exception as e:
+        log.warning(f"تعذر جلب Gate: {e}")
     return binance_map, gate_map
 
 
@@ -249,7 +252,7 @@ def analyze_coin_microstructure(base, b_info, g_info):
         return None
     sym = b_info["symbol"]
     try:
-        r = SESSION.get("https://api.binance.com/api/v3/klines", params={"symbol": sym, "interval": "1h", "limit": 24}, timeout=10)
+        r = SESSION.get(f"{BINANCE_API}/api/v3/klines", params={"symbol": sym, "interval": "1h", "limit": 24}, timeout=10)
         if not r.ok or len(r.json()) < 16:
             return None
         klines = r.json()
@@ -276,7 +279,7 @@ def analyze_coin_microstructure(base, b_info, g_info):
 
     taker_buy_pct, whale_buys, whale_sells, largest_buy_usd = 50.0, 0, 0, 0.0
     try:
-        r = SESSION.get("https://api.binance.com/api/v3/trades", params={"symbol": sym, "limit": 100}, timeout=10)
+        r = SESSION.get(f"{BINANCE_API}/api/v3/trades", params={"symbol": sym, "limit": 100}, timeout=10)
         if r.ok:
             buy_vol, total_vol = 0.0, 0.0
             for t in r.json():
@@ -297,7 +300,7 @@ def analyze_coin_microstructure(base, b_info, g_info):
 
     ob_support_pct = 50.0
     try:
-        r = SESSION.get("https://api.binance.com/api/v3/depth", params={"symbol": sym, "limit": 20}, timeout=10)
+        r = SESSION.get(f"{BINANCE_API}/api/v3/depth", params={"symbol": sym, "limit": 20}, timeout=10)
         if r.ok:
             ob = r.json()
             bids_usd = sum(float(p) * float(q) for p, q in ob.get("bids", []))
@@ -329,7 +332,7 @@ def analyze_coin_microstructure(base, b_info, g_info):
 
 def check_live_whale_flow(symbol):
     try:
-        r = SESSION.get("https://api.binance.com/api/v3/trades", params={"symbol": symbol, "limit": 80}, timeout=8)
+        r = SESSION.get(f"{BINANCE_API}/api/v3/trades", params={"symbol": symbol, "limit": 80}, timeout=8)
         if r.ok:
             buy_vol, total_vol, whale_sells = 0.0, 0.0, 0
             for t in r.json():
