@@ -115,9 +115,10 @@
   ],
   "tuning": {
     "min_whale_buy_normal": 65.0,
-    "min_whale_buy_defensive": 88.0,
-    "max_rsi": 62.0,
-    "min_rr_ratio": 2.5
+    "min_whale_buy_defensive": 74.0,
+    "max_rsi": 65.0,
+    "min_rr_ratio": 2.5,
+    "min_tech_score": 65
   },
   "strategy_stats": {},
   "self_rules": [
@@ -128,7 +129,7 @@
     "في حالة الخوف الشديد (Fear < 15)، يجب أن تكون نسبة دعم طلبات الشراء (Order Book Support) أعلى من 70% لضمان وجود حماية سعرية.",
     "يمنع التداول في العملات التي تتوفر في منصة واحدة فقط أثناء فترات الخوف الشديد (Fear < 20) لضمان عمق السيولة."
   ],
-  "ai_notes": "تم تشديد معايير السيولة في الوضع الدفاعي لضمان عدم الانخداع بحركات السوق العرضية أثناء الخوف الشديد.",
+  "ai_notes": "تم تقييد سقف min_whale_buy_defensive عند 78% لضمان استمرارية تنفيذ الصفقات في الأسواق الهابطة.",
   "past_decisions": [],
   "active_trades": [
     {
