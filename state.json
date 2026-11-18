@@ -8,115 +8,115 @@
     "ZEC": 1795001419
   },
   "pending_scan": [
-    "NEAR",
-    "ZKP",
     "PEPE",
-    "HYPE",
-    "SOPH",
     "BLESS",
-    "LINK",
-    "ETH",
     "GRAM",
-    "ASTER",
-    "HEI",
+    "LINK",
     "AAVE",
     "SUI",
     "ADA",
-    "ENSO",
+    "SOPH",
     "CRCLB",
-    "PEARL",
     "TRX",
-    "ATM",
-    "LTC",
-    "PUMP",
-    "ARIA",
     "PENGU",
-    "WLD",
-    "AVAX",
-    "USUAL",
-    "ENA",
+    "LTC",
+    "ENSO",
+    "ASTER",
+    "PUMP",
     "DGAI",
+    "HOME",
+    "WLD",
+    "NBISB",
+    "ENA",
+    "AVAX",
+    "INJ",
     "SOXSB",
-    "STX",
-    "SNDKB",
-    "FIL",
-    "KAVA",
-    "ONDO",
-    "POL",
+    "QUBIC",
     "ERA",
+    "USUAL",
+    "SNDKB",
+    "PEARL",
+    "TRUMP",
+    "QNT",
+    "FIL",
+    "ONDO",
     "LUNC",
+    "STX",
     "HBAR",
+    "ATM",
     "ARMG",
     "BCH",
-    "WPAY",
+    "SHIB",
     "ARB",
     "APT",
-    "INIT",
+    "KAVA",
+    "TSMB",
     "FET",
+    "INIT",
+    "WPAY",
     "HFT",
-    "GT",
-    "RUNE",
+    "BONK",
     "LIT",
     "JUP",
     "ETHFI",
     "牛来",
     "DASH",
-    "SHIB",
     "DOT",
     "BNCB",
-    "BONK",
+    "KORUB",
     "PYTH",
+    "CAKE",
     "RENDER",
     "SKHYB",
     "MUB",
-    "QUBIC",
-    "TAO",
-    "MSTRB",
-    "MARSCOIN",
+    "BMT",
     "INTCB",
-    "INJ",
-    "KITE",
-    "NBISB",
+    "TAO",
+    "KORUG",
+    "MSTRB",
+    "JST",
     "NVDAG",
-    "EVAA",
     "XLM",
+    "KITE",
+    "EVAA",
     "EWYB",
     "ZK",
-    "JST",
-    "WLFI",
     "QQQB",
-    "CC",
     "TSLAB",
+    "WLFI",
+    "POL",
+    "CC",
     "ZRO",
-    "QNT",
-    "TLM",
     "ICP",
     "AKE",
-    "TRUMP",
     "SNXXB",
     "NIGHT",
-    "MNT",
-    "TQQQB",
-    "BLUR",
-    "PHA",
-    "SNDKG",
     "MRVLB",
+    "TLM",
+    "BLUR",
+    "OP",
+    "TQQQB",
+    "SNDKG",
     "AMDB",
+    "MNT",
+    "BELIEVE",
+    "PHA",
+    "PONS",
     "HUMA",
     "MUG",
-    "OP",
+    "GT",
     "RAIN",
+    "RUNE",
     "RARE",
-    "STRK",
     "VVV",
+    "STRK",
     "BEG",
-    "PONS",
     "FARTCOIN",
-    "AAOIB",
     "COOKIE",
+    "AAOIB",
     "ZEN"
   ],
-  "ai_notes": "السوق في حالة خوف شديد (11) والسيولة في أدنى مستوياتها، مما يجعل الاعتماد على التحليل الفني وحده مخاطرة عالية. الصفقات السابقة علمتني أن العملات التي لا تظهر انفجاراً في الفوليوم (3x) تفشل في الاحتفاظ بمكتسباتها أمام ضغط البيتكوين. سأركز حصرياً على العملات التي تمتلك 'قوة نسبية' حقيقية تتجاوز 5.0 مع ضغط شرائي مؤسسي مؤكد، وأي عملة لا تحقق شروط 'الروكيت' في بيئة السوق الحالية سيتم رفضها فوراً لتجنب الفخاخ السعرية.",
+  "ai_notes": "السوق يعاني من 'خوف شديد' (11) مما يجعل الصفقات التقليدية فخاخاً للسيولة. الدروس المستفادة: الفوليوم هو المحرك الوحيد للصمود؛ العملات التي تفتقر لانفجار فوليوم (3x) تفشل في الاحتفاظ بمكتسباتها. توقفت عن المراهنة على الارتدادات الفنية البسيطة وركزت حصرياً على العملات التي تُظهر قوة نسبية (RS) تتجاوز 5.0 مع ضغط شراء حيتان مؤكد. أي عملة لا تستوفي شروط 'الروكيت' في هذا النطاق السعري الحساس سيتم استبعادها لضمان حماية رأس المال من تذبذبات البيتكوين.",
   "past_decisions": [
     {
       "symbol": "PEPE",
@@ -155,7 +155,7 @@
       "trade_status": "OPEN",
       "strategy": "رادار الصواريخ السعرية - الفوليوم المتفجر",
       "reasoning": "العملة تظهر قوة شرائية غير طبيعية على الفريمات الكبيرة مع ارتفاع بنسبة 15% في آخر 6 شموع 4 ساعات، مما يشير إلى دخول سيولة ذكية تسبق حركة كبرى.",
-      "outcome_pct": 0.0,
+      "outcome_pct": -1.01,
       "latest_price": 9.78
     },
     {
@@ -165,7 +165,7 @@
       "trade_status": "OPEN",
       "strategy": "تتبع زخم الحيتان الصاعد",
       "reasoning": "زخم قوي جداً على فريم 4 ساعات (RSI 72) مع اختراق لمستويات المقاومة السابقة. المشتري يسيطر على فريم 15 دقيقة بشكل واضح.",
-      "outcome_pct": 4.16,
+      "outcome_pct": 4.53,
       "latest_price": 0.01877
     },
     {
@@ -185,7 +185,7 @@
       "trade_status": "OPEN",
       "strategy": "تجميع الحيتان",
       "reasoning": "استقرار سعري ممتاز مع ضغط شراء مؤسسي واضح، العملة تمثل مخزناً آمناً في ظل حالة الخوف السائدة في السوق.",
-      "outcome_pct": -0.49,
+      "outcome_pct": -0.69,
       "latest_price": 7.165
     },
     {
@@ -195,7 +195,7 @@
       "trade_status": "OPEN",
       "strategy": "زخم الانفجار الصاروخي",
       "reasoning": "العملة تظهر إشارات دخول سيولة ذكية حادة مع RSI مرتفع على الساعة مما يؤكد بداية حركة اتجاهية قوية (Rocket Move).",
-      "outcome_pct": 0.74,
+      "outcome_pct": -0.65,
       "latest_price": 0.01082
     },
     {
@@ -205,7 +205,7 @@
       "trade_status": "OPEN",
       "strategy": "الدعم المؤسسي القوي",
       "reasoning": "تحافظ SOL على قوة نسبية ممتازة مقابل BTC وتظهر ضغط مشتري ثابت على فريم 4 ساعات، مما يجعلها صفقة أمان ونمو متزنة.",
-      "outcome_pct": -0.21,
+      "outcome_pct": -0.43,
       "latest_price": 74.69
     },
     {
@@ -235,7 +235,7 @@
       "trade_status": "OPEN",
       "strategy": "انفجار الفوليوم الصاروخي",
       "reasoning": "رصد صعود مفاجئ في الفوليوم على فريم 15 دقيقة مع سيطرة المشترين مما يشير لاحتمالية انفجار سعري قريب.",
-      "outcome_pct": 1.88,
+      "outcome_pct": 1.46,
       "latest_price": 0.1442
     },
     {
@@ -255,7 +255,7 @@
       "trade_status": "OPEN",
       "strategy": "دعم القوة النسبية",
       "reasoning": "تظهر العملة أداءً متفوقاً جداً مقابل البيتكوين (8.71) مع هيكل فني صاعد على الفريمات الكبيرة.",
-      "outcome_pct": -2.5,
+      "outcome_pct": -3.22,
       "latest_price": 0.552
     },
     {
@@ -275,7 +275,7 @@
       "trade_status": "OPEN",
       "strategy": "استراتيجية الارتداد الفني الآمن",
       "reasoning": "العملة تتداول في نطاق ضيق مع مؤشرات RSI متزنة وقوة نسبية عالية، مما يجعلها مثالية للنمو المستقر في ظل تقلبات السوق.",
-      "outcome_pct": -1.66,
+      "outcome_pct": -1.87,
       "latest_price": 0.00482
     },
     {
@@ -285,7 +285,7 @@
       "trade_status": "OPEN",
       "strategy": "رادار الانفجار السعري",
       "reasoning": "اختراق فني قوي لمستوى مقاومة الـ 4 ساعات مع زخم متصاعد RSI (61.5) مما يوحي ببداية موجة صعودية حادة.",
-      "outcome_pct": 0.66,
+      "outcome_pct": 0.44,
       "latest_price": 142.24
     },
     {
@@ -295,7 +295,7 @@
       "trade_status": "OPEN",
       "strategy": "تراكم القيمة المستقر",
       "reasoning": "العملة تظهر قوة نسبية ممتازة مقابل البيتكوين مع استقرار تام في السبلاي وتمركز شرائي قوي في دفتر الأوامر، مما يوفر بيئة آمنة للتداول في سوق متقلب.",
-      "outcome_pct": -1.21,
+      "outcome_pct": -1.33,
       "latest_price": 3.382
     },
     {
@@ -305,7 +305,7 @@
       "trade_status": "OPEN",
       "strategy": "اختراق المقاومة الهيكلية",
       "reasoning": "تظهر العملة قوة نسبية ممتازة مقابل BTC وتتداول قرب قمة نطاقها الفني، مع وجود سيولة عالية تدعم اختراقاً مستقراً.",
-      "outcome_pct": 0.63,
+      "outcome_pct": 0.66,
       "latest_price": 0.03478
     },
     {
@@ -315,7 +315,7 @@
       "trade_status": "OPEN",
       "strategy": "انفجار الفوليوم الصاروخي",
       "reasoning": "اختراق فني قوي مع زيادة مفاجئة في حجم التداول على فريم 15 دقيقة، مما يشير إلى محاولة اختراق المقاومة الرئيسية وبدء حركة صعودية حادة.",
-      "outcome_pct": 1.4,
+      "outcome_pct": 1.75,
       "latest_price": 0.08339
     },
     {
@@ -325,8 +325,8 @@
       "trade_status": "OPEN",
       "strategy": "تجميع القوة النسبية",
       "reasoning": "تتمتع RENDER بقوة نسبية عالية مقابل BTC وزخم تصاعدي على فريم 4 ساعات، مما يشير إلى محاولة استعادة زخم الاتجاه.",
-      "outcome_pct": -0.97,
-      "latest_price": 1.436
+      "outcome_pct": -1.38,
+      "latest_price": 1.43
     },
     {
       "symbol": "ENSO",
@@ -335,8 +335,8 @@
       "trade_status": "HIT_TP2",
       "strategy": "رادار الصواريخ الفنية",
       "reasoning": "اختراق حاد للمقاومة الفنية مع قوة نسبية (5.98) وزخم RSI يدعم الاستمرار نحو الأعلى بعد اختراق مستوى 0.398.",
-      "outcome_pct": 3.79,
-      "latest_price": 0.411
+      "outcome_pct": 2.53,
+      "latest_price": 0.406
     },
     {
       "symbol": "UNI",
@@ -345,8 +345,8 @@
       "trade_status": "OPEN",
       "strategy": "تجميع السيولة الدفاعية",
       "reasoning": "تتمتع UNI بدعم فني قوي عند منطقة 5.18$ مع ضغط شراء حيتان صامت وواضح في دفتر الأوامر، مما يجعلها أصل تجميعي مثالي في حالة 'الخوف الشديد' (Extreme Fear).",
-      "outcome_pct": 0.23,
-      "latest_price": 5.23
+      "outcome_pct": -0.04,
+      "latest_price": 5.216
     },
     {
       "symbol": "STX",
@@ -355,8 +355,8 @@
       "trade_status": "OPEN",
       "strategy": "الاستقرار المالي المحصن",
       "reasoning": "قوة نسبية متصاعدة (4.83) مع ثبات فني على الفريمات الكبيرة، العملة تتحرك في نطاق تجميع إيجابي وتستهدف القمة السابقة.",
-      "outcome_pct": -1.55,
-      "latest_price": 0.273
+      "outcome_pct": -1.84,
+      "latest_price": 0.2722
     },
     {
       "symbol": "ARMG",
@@ -365,8 +365,8 @@
       "trade_status": "OPEN",
       "strategy": "زخم الانفجار السعري",
       "reasoning": "إظهار قوة نسبية ممتازة (7.81) مقابل البيتكوين وزخم شرائي قوي على فريم 15 دقيقة مع فوليوم متصاعد يشير إلى محاولة اختراق المقاومة 190.95$.",
-      "outcome_pct": -0.6,
-      "latest_price": 188.83
+      "outcome_pct": -1.48,
+      "latest_price": 187.15
     },
     {
       "symbol": "NBISB",
@@ -375,8 +375,8 @@
       "trade_status": "OPEN",
       "strategy": "اختراق السيولة المحدودة",
       "reasoning": "العملة تظهر قوة نسبية (4.4) وتمركزاً شرائياً ممتازاً في دفتر الأوامر (57.1% جدران شراء)، مما يوحي باستعدادها لاختراق مقاومة الـ 115.",
-      "outcome_pct": -1.07,
-      "latest_price": 112.33
+      "outcome_pct": -2.18,
+      "latest_price": 111.07
     },
     {
       "symbol": "XRP",
@@ -385,8 +385,8 @@
       "trade_status": "OPEN",
       "strategy": "Sniper Institutional Accumulation",
       "reasoning": "XRP تظهر قوة نسبية متفوقة بـ 2.62 مقابل BTC، مع ضغط شراء مؤسسي وتمركز ممتاز فوق دعم 0.97. الاختراق المستهدف هو 0.99+",
-      "outcome_pct": -0.28,
-      "latest_price": 0.9847
+      "outcome_pct": -0.38,
+      "latest_price": 0.9837
     },
     {
       "symbol": "ZIL",
@@ -395,8 +395,8 @@
       "trade_status": "OPEN",
       "strategy": "Relative Strength Outlier",
       "reasoning": "العملة هي الأقوى حالياً بفارق شاسع عن السوق (+11% مقابل ثبات البيتكوين). خروج RSI على فريم 4 ساعات من منطقة التشبع البيعي مع فوليوم متصاعد يشير إلى انعكاس اتجاه حقيقي وليس مجرد ارتداد عابر.",
-      "outcome_pct": -0.58,
-      "latest_price": 0.001022
+      "outcome_pct": -0.1,
+      "latest_price": 0.001027
     },
     {
       "symbol": "DOGE",
@@ -405,8 +405,8 @@
       "trade_status": "OPEN",
       "strategy": "Sniper Institutional Reversal",
       "reasoning": "تحقق شرط الانفجار الفوليومي مع قوة نسبية متزايدة وزخم شراء قوي، مما يجعلها العملة الوحيدة المستوفية لمعايير الصيد اليوم.",
-      "outcome_pct": -0.69,
-      "latest_price": 0.05934
+      "outcome_pct": -0.84,
+      "latest_price": 0.05925
     },
     {
       "symbol": "LA",
@@ -414,7 +414,9 @@
       "price_at_decision": 0.045,
       "trade_status": "OPEN",
       "strategy": "Sniper Institutional Momentum",
-      "reasoning": "العملة الوحيدة التي استوفت شروط الانفجار السعري والفوليومي بنجاح. القوة النسبية العالية مقابل BTC تشير إلى دخول أموال ذكية رغم حالة الخوف السائدة في السوق."
+      "reasoning": "العملة الوحيدة التي استوفت شروط الانفجار السعري والفوليومي بنجاح. القوة النسبية العالية مقابل BTC تشير إلى دخول أموال ذكية رغم حالة الخوف السائدة في السوق.",
+      "outcome_pct": -0.22,
+      "latest_price": 0.0449
     }
   ],
   "active_trades": [
@@ -632,7 +634,7 @@
       "target_2": 1.055,
       "stop_loss": 0.957,
       "tp1_notified": false,
-      "whale_dump_warned": false,
+      "whale_dump_warned": true,
       "status": "OPEN"
     },
     {
