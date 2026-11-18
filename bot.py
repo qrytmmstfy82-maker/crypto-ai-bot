@@ -21,7 +21,12 @@ IGNORED_MODELS = {"gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash", "g
 BINANCE_API = "https://data-api.binance.vision"
 BINANCE_FAPI = "https://fapi.binance.com"
 GATE_API = "https://api.gateio.ws/api/v4"
-BYBIT_API = "https://api.bybit.com"
+BYBIT_ENDPOINTS = [
+    "https://api.bytick.com",
+    "https://api.bybitglobal.com",
+    "https://api.bybit.com",
+]
+ACTIVE_BYBIT_API = None
 
 DEFAULT_CAPITAL_USD = 5000.0
 RISK_PER_TRADE_PCT = 1.5
@@ -53,8 +58,28 @@ log = logging.getLogger("SniperV9Ultra")
 
 SESSION = requests.Session()
 SESSION.mount("https://", HTTPAdapter(pool_connections=40, pool_maxsize=40, max_retries=2))
-SESSION.headers.update({"User-Agent": "SniperProMaxV9Ultra/3.0"})
+SESSION.headers.update({
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+    "Accept": "application/json",
+})
 GEMINI_CALL_COUNT = 0
+
+
+def bybit_get(path, params=None, timeout=10):
+    """جلب البيانات من Bybit مع التبديل التلقائي بين النطاقات الرسمية لتجاوز حظر خوادم GitHub."""
+    global ACTIVE_BYBIT_API
+    endpoints = [ACTIVE_BYBIT_API] + [e for e in BYBIT_ENDPOINTS if e != ACTIVE_BYBIT_API] if ACTIVE_BYBIT_API else BYBIT_ENDPOINTS
+    for base_url in endpoints:
+        try:
+            r = SESSION.get(f"{base_url}{path}", params=params, timeout=timeout)
+            if r.ok:
+                data = r.json()
+                if data.get("retCode") == 0:
+                    ACTIVE_BYBIT_API = base_url
+                    return data
+        except Exception:
+            continue
+    return None
 
 
 def format_price_smart(price):
@@ -242,15 +267,12 @@ def get_market_regime():
     except Exception:
         pass
     if btc_price == 0:
-        try:
-            r = SESSION.get(f"{BYBIT_API}/v5/market/tickers", params={"category": "spot", "symbol": "BTCUSDT"}, timeout=10)
-            if r.ok:
-                lst = r.json().get("result", {}).get("list", [])
-                if lst:
-                    btc_price = float(lst[0].get("lastPrice", 0))
-                    btc_24h = float(lst[0].get("price24hPcnt", 0)) * 100.0
-        except Exception:
-            pass
+        data = bybit_get("/v5/market/tickers", params={"category": "spot", "symbol": "BTCUSDT"}, timeout=10)
+        if data:
+            lst = data.get("result", {}).get("list", [])
+            if lst:
+                btc_price = float(lst[0].get("lastPrice", 0))
+                btc_24h = float(lst[0].get("price24hPcnt", 0)) * 100.0
     try:
         r = SESSION.get(f"{BINANCE_API}/api/v3/klines", params={"symbol": "BTCUSDT", "interval": "1h", "limit": 2}, timeout=10)
         if r.ok and len(r.json()) >= 2:
@@ -326,24 +348,23 @@ def fetch_all_tickers():
     except Exception as e:
         log.warning(f"تعذر جلب Gate.io: {e}")
 
-    # 3. Bybit Spot
-    try:
-        r = SESSION.get(f"{BYBIT_API}/v5/market/tickers", params={"category": "spot"}, timeout=15)
-        if r.ok:
-            for item in r.json().get("result", {}).get("list", []):
-                sym = item.get("symbol", "")
-                if sym.endswith("USDT"):
-                    base = sym[:-4]
-                    vol, price = float(item.get("turnover24h", 0)), float(item.get("lastPrice", 0))
-                    if is_valid_base(base) and price > 0 and vol >= MIN_VOLUME_USD:
-                        bybit_map[base] = {
-                            "symbol": sym,
-                            "price": price,
-                            "chg_24h": float(item.get("price24hPcnt", 0)) * 100.0,
-                            "vol_usd": vol
-                        }
-    except Exception as e:
-        log.warning(f"تعذر جلب Bybit: {e}")
+    # 3. Bybit Spot (بنفس آلية المنصات الأخرى عبر النطاقات البديلة الرسمية)
+    data = bybit_get("/v5/market/tickers", params={"category": "spot"}, timeout=15)
+    if data:
+        for item in data.get("result", {}).get("list", []):
+            sym = item.get("symbol", "")
+            if sym.endswith("USDT"):
+                base = sym[:-4]
+                vol, price = float(item.get("turnover24h", 0)), float(item.get("lastPrice", 0))
+                if is_valid_base(base) and price > 0 and vol >= MIN_VOLUME_USD:
+                    bybit_map[base] = {
+                        "symbol": sym,
+                        "price": price,
+                        "chg_24h": float(item.get("price24hPcnt", 0)) * 100.0,
+                        "vol_usd": vol
+                    }
+    else:
+        log.warning("تعذر جلب Bybit من جميع النطاقات.")
 
     return binance_map, gate_map, bybit_map
 
@@ -518,9 +539,9 @@ def check_4h_trend(base, exchange):
             if r.ok:
                 closes = [float(k[2]) for k in r.json()][:-1]
         elif exchange == "Bybit":
-            r = SESSION.get(f"{BYBIT_API}/v5/market/kline", params={"category": "spot", "symbol": f"{base}USDT", "interval": "240", "limit": 60}, timeout=8)
-            if r.ok:
-                lst = list(reversed(r.json().get("result", {}).get("list", [])))
+            data = bybit_get("/v5/market/kline", params={"category": "spot", "symbol": f"{base}USDT", "interval": "240", "limit": 60}, timeout=8)
+            if data:
+                lst = list(reversed(data.get("result", {}).get("list", [])))
                 closes = [float(k[4]) for k in lst][:-1]
 
         if len(closes) >= 50:
@@ -682,58 +703,49 @@ def analyze_on_gate(base, g_info, total_vol_m, platforms_str, btc_chg_24h):
 
 def analyze_on_bybit(base, y_info, total_vol_m, platforms_str, btc_chg_24h):
     sym = y_info["symbol"]
-    try:
-        r = SESSION.get(f"{BYBIT_API}/v5/market/kline", params={"category": "spot", "symbol": sym, "interval": "60", "limit": 80}, timeout=10)
-        if not r.ok:
-            return None
-        klines = list(reversed(r.json().get("result", {}).get("list", [])))
-        ind = calc_full_indicators(
-            [float(k[4]) for k in klines], [float(k[2]) for k in klines],
-            [float(k[3]) for k in klines], [float(k[6]) for k in klines],
-            btc_chg_24h, y_info["chg_24h"]
-        )
-        if not ind:
-            return None
-    except Exception:
+    data = bybit_get("/v5/market/kline", params={"category": "spot", "symbol": sym, "interval": "60", "limit": 80}, timeout=10)
+    if not data:
+        return None
+    klines = list(reversed(data.get("result", {}).get("list", [])))
+    ind = calc_full_indicators(
+        [float(k[4]) for k in klines], [float(k[2]) for k in klines],
+        [float(k[3]) for k in klines], [float(k[6]) for k in klines],
+        btc_chg_24h, y_info["chg_24h"]
+    )
+    if not ind:
         return None
 
     taker_buy_pct, whale_buys, whale_sells, largest_buy_usd = 50.0, 0, 0, 0.0
-    try:
-        r = SESSION.get(f"{BYBIT_API}/v5/market/recent-trade", params={"category": "spot", "symbol": sym, "limit": 60}, timeout=10)
-        if r.ok:
-            buy_vol, total_vol = 0.0, 0.0
-            for t in r.json().get("result", {}).get("list", []):
-                usd = float(t["price"]) * float(t["size"])
-                total_vol += usd
-                if t.get("side") == "Buy":
-                    buy_vol += usd
-                    if usd >= 4000:
-                        whale_buys += 1
-                    if usd > largest_buy_usd:
-                        largest_buy_usd = usd
-                elif usd >= 4000:
-                    whale_sells += 1
-            if total_vol > 0:
-                taker_buy_pct = (buy_vol / total_vol) * 100.0
-    except Exception:
-        pass
+    t_data = bybit_get("/v5/market/recent-trade", params={"category": "spot", "symbol": sym, "limit": 60}, timeout=10)
+    if t_data:
+        buy_vol, total_vol = 0.0, 0.0
+        for t in t_data.get("result", {}).get("list", []):
+            usd = float(t["price"]) * float(t["size"])
+            total_vol += usd
+            if t.get("side") == "Buy":
+                buy_vol += usd
+                if usd >= 4000:
+                    whale_buys += 1
+                if usd > largest_buy_usd:
+                    largest_buy_usd = usd
+            elif usd >= 4000:
+                whale_sells += 1
+        if total_vol > 0:
+            taker_buy_pct = (buy_vol / total_vol) * 100.0
 
     ob_support_pct, spread_pct = 50.0, 0.06
-    try:
-        r = SESSION.get(f"{BYBIT_API}/v5/market/orderbook", params={"category": "spot", "symbol": sym, "limit": 25}, timeout=10)
-        if r.ok:
-            ob = r.json().get("result", {})
-            bids, asks = ob.get("b", []), ob.get("a", [])
-            if bids and asks:
-                best_bid, best_ask = float(bids[0][0]), float(asks[0][0])
-                if best_bid > 0:
-                    spread_pct = ((best_ask - best_bid) / best_bid) * 100.0
-            bids_usd = sum(float(p) * float(q) for p, q in bids)
-            asks_usd = sum(float(p) * float(q) for p, q in asks)
-            if (bids_usd + asks_usd) > 0:
-                ob_support_pct = (bids_usd / (bids_usd + asks_usd)) * 100.0
-    except Exception:
-        pass
+    ob_data = bybit_get("/v5/market/orderbook", params={"category": "spot", "symbol": sym, "limit": 25}, timeout=10)
+    if ob_data:
+        ob = ob_data.get("result", {})
+        bids, asks = ob.get("b", []), ob.get("a", [])
+        if bids and asks:
+            best_bid, best_ask = float(bids[0][0]), float(asks[0][0])
+            if best_bid > 0:
+                spread_pct = ((best_ask - best_bid) / best_bid) * 100.0
+        bids_usd = sum(float(p) * float(q) for p, q in bids)
+        asks_usd = sum(float(p) * float(q) for p, q in asks)
+        if (bids_usd + asks_usd) > 0:
+            ob_support_pct = (bids_usd / (bids_usd + asks_usd)) * 100.0
 
     res = {
         "base": base,
@@ -802,10 +814,10 @@ def check_live_whale_flow_triple(base, exchange):
                 if total_vol > 0:
                     return round((buy_vol / total_vol) * 100.0, 1), whale_sells
         elif exchange == "Bybit":
-            r = SESSION.get(f"{BYBIT_API}/v5/market/recent-trade", params={"category": "spot", "symbol": f"{base}USDT", "limit": 60}, timeout=8)
-            if r.ok:
+            data = bybit_get("/v5/market/recent-trade", params={"category": "spot", "symbol": f"{base}USDT", "limit": 60}, timeout=8)
+            if data:
                 buy_vol, total_vol, whale_sells = 0.0, 0.0, 0
-                for t in r.json().get("result", {}).get("list", []):
+                for t in data.get("result", {}).get("list", []):
                     usd = float(t["price"]) * float(t["size"])
                     total_vol += usd
                     if t.get("side") == "Buy":
@@ -1217,4 +1229,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
