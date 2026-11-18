@@ -30,10 +30,11 @@ COOLDOWN_SECONDS = 4 * 3600
 LOSS_BLACKLIST_SECONDS = 24 * 3600
 
 DEFAULT_TUNING = {
-    "min_whale_buy_normal": 62.0,
-    "min_whale_buy_defensive": 72.0,
-    "max_rsi": 73.0,
+    "min_whale_buy_normal": 60.0,
+    "min_whale_buy_defensive": 70.0,
+    "max_rsi": 72.0,
     "min_rr_ratio": 1.6,
+    "min_tech_score": 55,
 }
 
 CAIRO_TZ = timezone(timedelta(hours=2))
@@ -44,16 +45,15 @@ STABLE_BASES = {
 LEVERAGED_SUFFIXES = ("UP", "DOWN", "BULL", "BEAR", "3L", "3S", "5L", "5S")
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
-log = logging.getLogger("SniperV7Dual")
+log = logging.getLogger("SniperV8ProTech")
 
 SESSION = requests.Session()
 SESSION.mount("https://", HTTPAdapter(pool_connections=30, pool_maxsize=30, max_retries=2))
-SESSION.headers.update({"User-Agent": "SniperProMaxV7Dual/1.3"})
+SESSION.headers.update({"User-Agent": "SniperProMaxV8Tech/2.0"})
 GEMINI_CALL_COUNT = 0
 
 
 def format_price_smart(price):
-    """تقريب ديناميكي ذكي يحافظ على دقة العملات الرخيصة والميم."""
     if price < 0.0001:
         return round(price, 8)
     elif price < 0.01:
@@ -77,8 +77,8 @@ def default_state():
         "pending_scan": [],
         "tuning": dict(DEFAULT_TUNING),
         "strategy_stats": {},
-        "self_rules": ["التزم دائماً بتأكيد سيولة الحيتان الفورية وعدم مطاردة الشموع المتضخمة."],
-        "ai_notes": "تفعيل المسح الشامل لمنصتي Binance و Gate.io مع العقل ذاتي التطور V7.",
+        "self_rules": ["ادمج دائماً زخم MACD واتجاه EMA مع سيولة الحيتان ولا تطارد السعر بعيداً عن EMA20."],
+        "ai_notes": "تفعيل المسح الفني المتكامل (EMA + MACD + BB + RSI + Whales) لمنصتي Binance و Gate.io V8.",
         "past_decisions": [],
         "active_trades": [],
     }
@@ -94,6 +94,9 @@ def load_state():
                 for k, v in data.items():
                     if k == "tuning" and isinstance(v, dict):
                         base["tuning"].update(v)
+                        # ضبط السقف الدفاعي إذا كان مرتفعاً جداً من الإصدار السابق
+                        if base["tuning"].get("min_whale_buy_defensive", 70.0) > 80.0:
+                            base["tuning"]["min_whale_buy_defensive"] = 74.0
                     else:
                         base[k] = v
         except Exception as e:
@@ -133,7 +136,6 @@ def process_telegram_commands(state):
         return
     offset = int(state.get("last_update_id", 0)) + 1
     try:
-        # تقليل timeout إلى 1 ثانية لتسريع الدورة في GitHub Actions
         r = SESSION.get(
             f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/getUpdates",
             params={"offset": offset, "timeout": 1},
@@ -163,7 +165,7 @@ def process_telegram_commands(state):
             send_telegram("⏸️ <b>تم إيقاف إشارات الدخول مؤقتاً.</b>\nسيستمر البوت في مراقبة الصفقات المفتوحة وتأمين الأرباح فقط. أرسل /resume للاستئناف.")
         elif cmd == "/resume":
             state["paused"] = False
-            send_telegram("▶️ <b>تم استئناف عمل القناص الذكي V7 (Binance + Gate.io) بالكامل.</b>")
+            send_telegram("▶️ <b>تم استئناف عمل القناص الفني V8 (Binance + Gate.io) بالكامل.</b>")
         elif cmd == "/reset":
             cap = state.get("capital_usd", DEFAULT_CAPITAL_USD)
             last_id = state.get("last_update_id", 0)
@@ -189,14 +191,14 @@ def process_telegram_commands(state):
             t = state.get("tuning", DEFAULT_TUNING)
             rules_txt = "\n".join([f"• {html.escape(r)}" for r in state.get("self_rules", [])[-3:]]) or "لا توجد قواعد مضافة بعد."
             send_telegram(
-                f"🧠 <b>حالة العقل ذاتي التطور V7 (Binance + Gate.io)</b>\n"
+                f"🧠 <b>حالة القناص الفني V8 (Binance + Gate.io)</b>\n"
                 f"• الحالة: {'⏸️ متوقف مؤقتاً' if state.get('paused') else '🟢 نشط ويعمل'}\n"
                 f"• رأس المال: <b>{state.get('capital_usd', DEFAULT_CAPITAL_USD):,.0f}$</b> | المخاطرة: <b>{state.get('risk_pct', RISK_PER_TRADE_PCT)}%</b>\n"
                 f"• الصفقات المفتوحة: <b>{len(state.get('active_trades', []))}</b> | المحظورة 24س: <b>{len(state.get('loss_blacklist', {}))}</b>\n"
-                f"⚙️ <b>معايير الفلترة الذاتية الحالية:</b>\n"
+                f"⚙️ <b>معايير الفلترة الفنية والحيتان:</b>\n"
                 f"• شراء الحيتان (عادي / دفاعي): <b>{t['min_whale_buy_normal']:.0f}%</b> / <b>{t['min_whale_buy_defensive']:.0f}%</b>\n"
-                f"• سقف RSI: <b>{t['max_rsi']:.0f}</b> | أقل عائد/مخاطرة: <b>{t['min_rr_ratio']:.1f}</b>\n"
-                f"📜 <b>أحدث القواعد التي كتبها البوت لنفسه:</b>\n{rules_txt}"
+                f"• سقف RSI: <b>{t['max_rsi']:.0f}</b> | أقل تقييم فني: <b>{t.get('min_tech_score', 55)}/100</b> | R:R: <b>{t['min_rr_ratio']:.1f}</b>\n"
+                f"📜 <b>أحدث القواعد الذاتية:</b>\n{rules_txt}"
             )
 
 
@@ -290,46 +292,166 @@ def fetch_all_tickers():
     return binance_map, gate_map
 
 
-def calc_indicators(closes, highs, lows, vols):
-    """حساب المؤشرات الفنية على شموع مغلقة باستخدام تنعيم Wilder القياسي لـ RSI."""
-    if len(closes) < 20:
-        return None
-    # استبعاد الشمعة الحالية غير المغلقة لتجنب تشويه الفوليوم والمؤشرات
-    closes, highs, lows, vols = closes[:-1], highs[:-1], lows[:-1], vols[:-1]
+def calc_ema_series(values, period):
+    if len(values) < period:
+        return []
+    k = 2.0 / (period + 1.0)
+    ema = [sum(values[:period]) / period]
+    for price in values[period:]:
+        ema.append(price * k + ema[-1] * (1.0 - k))
+    return ema
 
+
+def calc_full_indicators(closes, highs, lows, vols):
+    """
+    حساب حزمة المؤشرات الفنية الكاملة على شموع مغلقة:
+    1. Wilder's RSI (14)
+    2. EMA 20 & EMA 50 + المسافة عن EMA 20
+    3. MACD (12, 26, 9) + Histogram
+    4. Bollinger Bands (20, 2) + موقع السعر النسبي داخل الباند
+    5. ATR% (14) للتذبذب
+    6. Volume Spike Ratio + تناسق الفوليوم
+    7. Tech Score (0 - 100)
+    """
+    if len(closes) < 55:
+        return None
+    # استبعاد الشمعة الحالية غير المغلقة لضمان دقة الحسابات
+    closes, highs, lows, vols = closes[:-1], highs[:-1], lows[:-1], vols[:-1]
+    last_close = closes[-1]
+    if last_close <= 0:
+        return None
+
+    # 1. تناسق الفوليوم وانفجار السيولة (Volume Spike)
     sum_4h = sum(vols[-4:])
     if sum_4h <= 0:
         return None
-    vol_consistent = ((max(vols[-4:]) / sum_4h) * 100.0) <= 72.0
+    vol_consistent = ((max(vols[-4:]) / sum_4h) * 100.0) <= 75.0
+    avg_vol_20 = sum(vols[-21:-1]) / 20.0 if len(vols) >= 21 else (sum(vols) / len(vols))
+    vol_spike_ratio = round(vols[-1] / avg_vol_20, 2) if avg_vol_20 > 0 else 1.0
 
+    # 2. Wilder's RSI (14)
     deltas = [closes[i] - closes[i - 1] for i in range(1, len(closes))]
     gains = [max(d, 0.0) for d in deltas]
     losses = [max(-d, 0.0) for d in deltas]
-
     avg_gain = sum(gains[:14]) / 14.0
     avg_loss = sum(losses[:14]) / 14.0
     for i in range(14, len(gains)):
         avg_gain = (avg_gain * 13.0 + gains[i]) / 14.0
         avg_loss = (avg_loss * 13.0 + losses[i]) / 14.0
-
     rsi = 100.0 if avg_loss == 0 else 100.0 - (100.0 / (1.0 + (avg_gain / avg_loss)))
 
+    # 3. ATR% (14)
     trs = [
         max(highs[i] - lows[i], abs(highs[i] - closes[i - 1]), abs(lows[i] - closes[i - 1]))
         for i in range(-14, 0)
     ]
-    atr_pct = ((sum(trs) / 14.0) / closes[-1]) * 100.0 if closes[-1] > 0 else 2.0
-    return round(rsi, 1), round(atr_pct, 2), vol_consistent
+    atr_pct = ((sum(trs) / 14.0) / last_close) * 100.0
+
+    # 4. EMA 20 & EMA 50
+    ema20_series = calc_ema_series(closes, 20)
+    ema50_series = calc_ema_series(closes, 50)
+    ema20 = ema20_series[-1]
+    ema50 = ema50_series[-1]
+    dist_ema20_pct = ((last_close - ema20) / ema20) * 100.0
+
+    if last_close > ema20 > ema50:
+        ema_trend = "صاعد قوي (فوق EMA20 و EMA50)"
+    elif last_close > ema20:
+        ema_trend = "ارتداد صاعد (فوق EMA20)"
+    elif last_close > ema50:
+        ema_trend = "متماسك (فوق EMA50)"
+    else:
+        ema_trend = "هابط (تحت المتوسطات)"
+
+    # 5. MACD (12, 26, 9)
+    ema12_series = calc_ema_series(closes, 12)
+    ema26_series = calc_ema_series(closes, 26)
+    min_len = min(len(ema12_series), len(ema26_series))
+    macd_line_series = [ema12_series[-min_len + i] - ema26_series[-min_len + i] for i in range(min_len)]
+    signal_series = calc_ema_series(macd_line_series, 9)
+    macd_val = macd_line_series[-1]
+    signal_val = signal_series[-1]
+    macd_hist = macd_val - signal_val
+    prev_hist = (macd_line_series[-2] - signal_series[-2]) if len(signal_series) >= 2 else macd_hist
+    macd_bullish = (macd_val > signal_val) or (macd_hist > prev_hist and macd_hist > -abs(last_close) * 0.001)
+
+    # 6. Bollinger Bands (20, 2)
+    bb_slice = closes[-20:]
+    bb_mid = sum(bb_slice) / 20.0
+    bb_std = (sum((x - bb_mid) ** 2 for x in bb_slice) / 20.0) ** 0.5
+    bb_upper = bb_mid + (2.0 * bb_std)
+    bb_lower = bb_mid - (2.0 * bb_std)
+    bb_width = bb_upper - bb_lower
+    bb_pos_pct = ((last_close - bb_lower) / bb_width) * 100.0 if bb_width > 0 else 50.0
+
+    # 7. حساب نقاط القوة الفنية (Tech Score من 100)
+    score = 0
+    # نقاط الاتجاه EMA (30 نقطة)
+    if last_close > ema20 > ema50:
+        score += 30
+    elif last_close > ema20:
+        score += 20
+    elif last_close > ema50:
+        score += 12
+
+    # نقاط الزخم MACD (25 نقطة)
+    if macd_val > signal_val and macd_hist > prev_hist:
+        score += 25
+    elif macd_val > signal_val:
+        score += 18
+    elif macd_hist > prev_hist:
+        score += 10
+
+    # نقاط RSI المثالي (20 نقطة — نفضل المنطقة بين 42 و 66)
+    if 42.0 <= rsi <= 66.0:
+        score += 20
+    elif 32.0 <= rsi < 42.0:
+        score += 15  # ارتداد من تشبع بيعي
+    elif 66.0 < rsi <= 72.0:
+        score += 8
+
+    # نقاط البولينجر باند وعدم التضخم (15 نقطة)
+    if 15.0 <= bb_pos_pct <= 75.0:
+        score += 15
+    elif bb_pos_pct < 15.0:
+        score += 10
+
+    # نقاط انفجار الفوليوم (10 نقاط)
+    if vol_spike_ratio >= 1.3:
+        score += 10
+    elif vol_spike_ratio >= 1.0:
+        score += 5
+
+    # خصم إذا كان السعر متضخماً وبعيداً جداً عن EMA20 (> 6%)
+    if dist_ema20_pct > 6.0:
+        score -= 15
+
+    return {
+        "rsi": round(rsi, 1),
+        "atr_pct": round(atr_pct, 2),
+        "vol_consistent": vol_consistent,
+        "vol_spike_ratio": vol_spike_ratio,
+        "ema20": format_price_smart(ema20),
+        "ema50": format_price_smart(ema50),
+        "dist_ema20_pct": round(dist_ema20_pct, 2),
+        "ema_trend": ema_trend,
+        "macd_bullish": macd_bullish,
+        "macd_status": "إيجابي متصاعد" if (macd_val > signal_val and macd_hist > prev_hist) else ("إيجابي" if macd_val > signal_val else ("تحسن زخم" if macd_hist > prev_hist else "سلبي")),
+        "bb_lower": format_price_smart(bb_lower),
+        "bb_upper": format_price_smart(bb_upper),
+        "bb_pos_pct": round(bb_pos_pct, 1),
+        "tech_score": max(0, min(100, score)),
+    }
 
 
 def analyze_on_binance(base, b_info, g_info):
     sym = b_info["symbol"]
     try:
-        r = SESSION.get(f"{BINANCE_API}/api/v3/klines", params={"symbol": sym, "interval": "1h", "limit": 50}, timeout=10)
+        r = SESSION.get(f"{BINANCE_API}/api/v3/klines", params={"symbol": sym, "interval": "1h", "limit": 80}, timeout=10)
         if not r.ok:
             return None
         klines = r.json()
-        ind = calc_indicators(
+        ind = calc_full_indicators(
             [float(k[4]) for k in klines],
             [float(k[2]) for k in klines],
             [float(k[3]) for k in klines],
@@ -337,7 +459,6 @@ def analyze_on_binance(base, b_info, g_info):
         )
         if not ind:
             return None
-        rsi, atr_pct, vol_consistent = ind
     except Exception:
         return None
 
@@ -376,33 +497,31 @@ def analyze_on_binance(base, b_info, g_info):
 
     b_vol = b_info["vol_usd"]
     g_vol = g_info["vol_usd"] if g_info else 0.0
-    return {
+    res = {
         "base": base,
         "primary_exchange": "Binance",
         "platforms": "Binance + Gate.io" if g_info else "Binance فقط",
         "price": b_info["price"],
         "chg_24h": b_info["chg_24h"],
         "total_vol_m": round((b_vol + g_vol) / 1_000_000, 2),
-        "rsi": rsi,
-        "atr_pct": atr_pct,
-        "vol_consistent": vol_consistent,
         "taker_buy_pct": round(taker_buy_pct, 1),
         "whale_buys": whale_buys,
         "whale_sells": whale_sells,
         "largest_buy_usd": round(largest_buy_usd, 0),
         "ob_support_pct": round(ob_support_pct, 1),
     }
+    res.update(ind)
+    return res
 
 
 def analyze_on_gate(base, g_info, b_info):
     pair = g_info["pair"]
     try:
-        r = SESSION.get(f"{GATE_API}/spot/candlesticks", params={"currency_pair": pair, "interval": "1h", "limit": 50}, timeout=10)
+        r = SESSION.get(f"{GATE_API}/spot/candlesticks", params={"currency_pair": pair, "interval": "1h", "limit": 80}, timeout=10)
         if not r.ok:
             return None
         klines = r.json()
-        # Gate.io candlestick: [ts, quote_vol, close, high, low, open, ...]
-        ind = calc_indicators(
+        ind = calc_full_indicators(
             [float(k[2]) for k in klines],
             [float(k[3]) for k in klines],
             [float(k[4]) for k in klines],
@@ -410,7 +529,6 @@ def analyze_on_gate(base, g_info, b_info):
         )
         if not ind:
             return None
-        rsi, atr_pct, vol_consistent = ind
     except Exception:
         return None
 
@@ -449,26 +567,24 @@ def analyze_on_gate(base, g_info, b_info):
 
     b_vol = b_info["vol_usd"] if b_info else 0.0
     g_vol = g_info["vol_usd"]
-    return {
+    res = {
         "base": base,
         "primary_exchange": "Gate.io",
         "platforms": "Gate.io + Binance" if b_info else "Gate.io فقط",
         "price": g_info["price"],
         "chg_24h": g_info["chg_24h"],
         "total_vol_m": round((b_vol + g_vol) / 1_000_000, 2),
-        "rsi": rsi,
-        "atr_pct": atr_pct,
-        "vol_consistent": vol_consistent,
         "taker_buy_pct": round(taker_buy_pct, 1),
         "whale_buys": whale_buys,
         "whale_sells": whale_sells,
         "largest_buy_usd": round(largest_buy_usd, 0),
         "ob_support_pct": round(ob_support_pct, 1),
     }
+    res.update(ind)
+    return res
 
 
 def analyze_coin_dual(base, b_info, g_info):
-    """يفحص العملة من منصتها الأقوى سيولة سواء كانت Binance أو Gate.io."""
     if b_info and (not g_info or b_info["vol_usd"] >= g_info["vol_usd"]):
         res = analyze_on_binance(base, b_info, g_info)
         if res:
@@ -521,7 +637,6 @@ def monitor_active_trades(state, binance_map, gate_map):
     for tr in active:
         base = tr["base"]
         exch = tr.get("exchange", "Binance")
-        # الالتزام الصارم بمنصة الصفقة الأصلية لتجنب تضارب رموز العملات بين المنصتين
         info = gate_map.get(base) if exch == "Gate.io" else binance_map.get(base)
         if not info:
             still_active.append(tr)
@@ -613,7 +728,7 @@ def send_daily_scorecard_if_due(state):
     wins = sum(1 for d in todays if str(d.get("outcome", "")).startswith("WIN"))
     net_pnl = sum(float(d.get("pnl_pct", 0)) for d in todays)
     send_telegram(
-        f"📊 <b>التقرير اليومي لأداء القناص الذكي V7 ({today_str})</b>\n\n"
+        f"📊 <b>التقرير اليومي لأداء القناص الفني V8 ({today_str})</b>\n\n"
         f"• الصفقات المغلقة اليوم: <b>{len(todays)}</b>\n"
         f"• صفقات رابحة: <b>{wins}</b> ✅ | خاسرة: <b>{len(todays) - wins}</b> 🛑\n"
         f"• نسبة النجاح: <b>{(wins / len(todays)) * 100.0:.0f}%</b>\n"
@@ -659,26 +774,35 @@ def run_self_evolving_brain(state, regime, candidates):
         return []
 
     prompt = f"""
-أنت العقل المدبر لنظام تداول كريبتو ذاتي التطور يمسح منصتي Binance و Gate.io معاً (Sniper Pro Max V7).
-1. راجع الصفقات المنتهية حديثاً وإحصائيات الاستراتيجيات. إذا كانت هناك خسائر متكررة، شدد معايير الفلترة وأضف قاعدة ذهبية جديدة لنفسك (بحد أقصى 6 قواعد).
-2. قيّم العملات المرشحة بصرامة. في الوضع الدفاعي لا تقبل إلا قناعة 9/10 أو 10/10، وفي الوضع العادي 8/10 فأعلى، بحيث لا تقل نسبة العائد للمخاطرة عن {tuning['min_rr_ratio']}.
+أنت العقل المدبر لنظام تداول كريبتو فني وكمي يمسح منصتي Binance و Gate.io معاً (Sniper Pro Tech V8).
+تم تزويدك الآن بقراءات المؤشرات الفنية الدقيقة لكل عملة مرشحة:
+- `tech_score`: تقييم فني من 100 يجمع الاتجاه والزخم والسيولة.
+- `ema20`, `ema50`, `ema_trend`, `dist_ema20_pct`: موقع السعر من المتوسطات المتحركة.
+- `macd_status`, `macd_bullish`: حالة تقاطع وزخم الماكد.
+- `bb_lower`, `bb_upper`, `bb_pos_pct`: حدود البولينجر باند وموقع السعر داخلها (0% قاع، 100% قمة).
+- `rsi`, `atr_pct`, `vol_spike_ratio`: مؤشر القوة النسبية، التذبذب، ونسبة انفجار الفوليوم.
+
+المطلوب:
+1. راجع الصفقات المنتهية حديثاً وحدّث المعايير إذا لزم الأمر (اجعل سقف min_whale_buy_defensive لا يتجاوز 78% حتى لا يتجمد البوت).
+2. اختر الصفقات التي تتطابق فيها المؤشرات الفنية (اتجاه EMA + زخم MACD + ارتداد أو اختراق Bollinger) مع سيولة الحيتان، واستخدم `ema20` أو `bb_lower` كمرجع ذكي لوضع وقف الخسارة (`sl`) ونطاق الدخول.
+3. في الوضع الدفاعي اقبل قناعة 8/10 أو 9/10 إذا كانت المؤشرات الفنية (`tech_score >= 65`) تؤكد الارتداد، وفي الوضع العادي 8/10 فأعلى، بشرط ألا تقل نسبة العائد للمخاطرة عن {tuning['min_rr_ratio']}.
 
 حالة السوق: BTC {regime['btc_price']}$ (24س: {regime['btc_24h']:+.2f}% | 1س: {regime['btc_1h']:+.2f}%) | الخوف والطمع: {regime['fng_val']} | دفاعي: {regime['defensive']}
 المعايير الحالية: {json.dumps(tuning, ensure_ascii=False)}
 إحصائيات الاستراتيجيات: {json.dumps(state.get('strategy_stats', {}), ensure_ascii=False)}
 الصفقات المنتهية للمراجعة: {json.dumps(unevaluated, ensure_ascii=False)}
 قواعدك الذاتية: {json.dumps(state.get('self_rules', []), ensure_ascii=False)}
-العملات المرشحة من المنصتين: {json.dumps(candidates, ensure_ascii=False)}
+العملات المرشحة بمؤشراتها الفنية: {json.dumps(candidates, ensure_ascii=False)}
 
 أرجع JSON بهذه البنية الدقيقة فقط:
 {{
   "evolution": {{
     "lesson_learned": "جملة قصيرة",
-    "updated_tuning": {{"min_whale_buy_normal": 62.0, "min_whale_buy_defensive": 72.0, "max_rsi": 73.0, "min_rr_ratio": 1.6}},
+    "updated_tuning": {{"min_whale_buy_normal": 60.0, "min_whale_buy_defensive": 72.0, "max_rsi": 72.0, "min_rr_ratio": 1.6, "min_tech_score": 55}},
     "new_self_rules": ["قائمة القواعد المحدثة"]
   }},
   "signals": [
-    {{"base": "XRP", "confidence": 9, "risk_level": "خطر منخفض", "strategy": "Sniper Accumulation", "entry_low": 0.0, "entry_high": 0.0, "tp1": 0.0, "tp2": 0.0, "sl": 0.0, "whale_read": "قراءة المحافظ", "tech_read": "قراءة فنية", "risk_note": "تحذير مخاطر"}}
+    {{"base": "XRP", "confidence": 9, "risk_level": "خطر منخفض", "strategy": "EMA + MACD Confluence", "entry_low": 0.0, "entry_high": 0.0, "tp1": 0.0, "tp2": 0.0, "sl": 0.0, "whale_read": "قراءة المحافظ", "tech_read": "قراءة المؤشرات الفنية (EMA/MACD/BB/RSI)", "risk_note": "تحذير مخاطر"}}
   ]
 }}
 """
@@ -692,10 +816,11 @@ def run_self_evolving_brain(state, regime, candidates):
             state["ai_notes"] = str(evo["lesson_learned"])[:300]
         upd_t = evo.get("updated_tuning")
         if isinstance(upd_t, dict):
-            state["tuning"]["min_whale_buy_normal"] = max(55.0, min(80.0, float(upd_t.get("min_whale_buy_normal", tuning["min_whale_buy_normal"]))))
-            state["tuning"]["min_whale_buy_defensive"] = max(65.0, min(88.0, float(upd_t.get("min_whale_buy_defensive", tuning["min_whale_buy_defensive"]))))
-            state["tuning"]["max_rsi"] = max(62.0, min(78.0, float(upd_t.get("max_rsi", tuning["max_rsi"]))))
-            state["tuning"]["min_rr_ratio"] = max(1.4, min(3.0, float(upd_t.get("min_rr_ratio", tuning["min_rr_ratio"]))))
+            state["tuning"]["min_whale_buy_normal"] = max(55.0, min(72.0, float(upd_t.get("min_whale_buy_normal", tuning["min_whale_buy_normal"]))))
+            state["tuning"]["min_whale_buy_defensive"] = max(65.0, min(78.0, float(upd_t.get("min_whale_buy_defensive", tuning["min_whale_buy_defensive"]))))
+            state["tuning"]["max_rsi"] = max(65.0, min(76.0, float(upd_t.get("max_rsi", tuning["max_rsi"]))))
+            state["tuning"]["min_rr_ratio"] = max(1.4, min(2.8, float(upd_t.get("min_rr_ratio", tuning["min_rr_ratio"]))))
+            state["tuning"]["min_tech_score"] = max(45, min(75, int(upd_t.get("min_tech_score", tuning.get("min_tech_score", 55)))))
         if isinstance(evo.get("new_self_rules"), list) and evo["new_self_rules"]:
             state["self_rules"] = [str(r)[:180] for r in evo["new_self_rules"][:6]]
 
@@ -706,7 +831,7 @@ def run_self_evolving_brain(state, regime, candidates):
 
 def main():
     start_t = time.time()
-    log.info("تشغيل العقل ذاتي التطور الشامل لمنصتي Binance & Gate.io - Sniper V7")
+    log.info("تشغيل القناص الفني المتكامل (EMA + MACD + BB + RSI + Whales) - Sniper V8")
     state = load_state()
     process_telegram_commands(state)
 
@@ -740,26 +865,36 @@ def main():
             eligible.append((b, tot_vol))
 
     eligible.sort(key=lambda x: x[1], reverse=True)
-    top_mixed = [b for b, _ in eligible[:18]]
+    top_mixed = [b for b, _ in eligible[:20]]
     gate_only = [b for b, _ in eligible if b not in binance_map][:8]
     scan_batch = list(dict.fromkeys(top_mixed + gate_only))
 
     tuning = state.get("tuning", DEFAULT_TUNING)
     req_whale = tuning["min_whale_buy_defensive"] if regime["defensive"] else tuning["min_whale_buy_normal"]
     max_rsi = tuning["max_rsi"]
+    min_tech = tuning.get("min_tech_score", 55)
 
     candidates = []
     with ThreadPoolExecutor(max_workers=12) as ex:
         for res in ex.map(lambda b: analyze_coin_dual(b, binance_map.get(b), gate_map.get(b)), scan_batch):
-            if res and res["taker_buy_pct"] >= req_whale and res["rsi"] <= max_rsi and res["vol_consistent"] and res["whale_buys"] >= res["whale_sells"]:
+            if (
+                res
+                and res["taker_buy_pct"] >= req_whale
+                and res["rsi"] <= max_rsi
+                and res["vol_consistent"]
+                and res["whale_buys"] >= res["whale_sells"]
+                and res["tech_score"] >= min_tech
+                and res["macd_bullish"]
+            ):
                 candidates.append(res)
 
-    candidates.sort(key=lambda x: (x["taker_buy_pct"], x["total_vol_m"]), reverse=True)
+    # ترتيب المرشحين حسب قوة التقييم الفني مع سيولة الحيتان
+    candidates.sort(key=lambda x: (x["tech_score"], x["taker_buy_pct"]), reverse=True)
     top_candidates = candidates[:6]
-    log.info(f"اجتازت فلاتر الحيتان (≥ {req_whale:.0f}%) من المنصتين: {len(top_candidates)} عملة من أصل {len(scan_batch)}.")
+    log.info(f"اجتازت فلاتر المؤشرات (Tech≥{min_tech} + MACD) والحيتان (≥{req_whale:.0f}%): {len(top_candidates)} عملة من أصل {len(scan_batch)}.")
 
     signals = run_self_evolving_brain(state, regime, top_candidates)
-    min_conf = 9 if regime["defensive"] else 8
+    min_conf = 8
     max_picks = 2 if regime["defensive"] else 3
     valid_signals, cand_map = [], {c["base"]: c for c in top_candidates}
 
@@ -781,9 +916,9 @@ def main():
 
     if valid_signals:
         cap, risk_pct = float(state.get("capital_usd", DEFAULT_CAPITAL_USD)), float(state.get("risk_pct", RISK_PER_TRADE_PCT))
-        mode_txt = "🛡️ وضع دفاعي مشدد" if regime["defensive"] else "⚡ وضع القناص النشط"
+        mode_txt = "🛡️ وضع دفاعي (تأكيد فني مشدد)" if regime["defensive"] else "⚡ وضع القناص الفني النشط"
         lines = [
-            f"🎯 <b>رادار المنصتين (Binance & Gate.io) V7 — أقوى ({len(valid_signals)}) فرص</b>",
+            f"🎯 <b>رادار المؤشرات الفنية والحيتان V8 — أقوى ({len(valid_signals)}) فرص</b>",
             f"🧭 الحالة: <b>{mode_txt}</b> | الخوف والطمع: <b>{regime['fng_val']}</b>",
             f"₿ البيتكوين: <b>{regime['btc_price']:,.0f}$</b> (24س: {regime['btc_24h']:+.2f}% | 1س: {regime['btc_1h']:+.2f}%)",
             f"💰 رأس المال: <b>{cap:,.0f}$</b> | المخاطرة: <b>{risk_pct}%</b>\n",
@@ -799,14 +934,18 @@ def main():
             pos_usd, risk_usd = calculate_position_size(cap, risk_pct, entry_high, sl)
 
             lines.append(
-                f"<b>{idx}) 💎 {base}/USDT | ⭐ القناعة: {sig['confidence']}/10</b>\n"
-                f"🟢 {html.escape(str(sig.get('risk_level', 'صفقة قناص')))}\n"
-                f"💡 <b>الاستراتيجية:</b> {html.escape(str(sig.get('strategy', 'Sniper V7')))}\n"
+                f"<b>{idx}) 💎 {base}/USDT | ⭐ القناعة: {sig['confidence']}/10 | 📈 التقييم الفني: {c['tech_score']}/100</b>\n"
+                f"🟢 {html.escape(str(sig.get('risk_level', 'صفقة قناص فنية')))}\n"
+                f"💡 <b>الاستراتيجية:</b> {html.escape(str(sig.get('strategy', 'Sniper Tech V8')))}\n"
                 f"🏦 <b>المنصة:</b> {c['platforms']} (الرصد من <b>{exch}</b>) | سيولة: <b>{c['total_vol_m']} مليون $</b>\n"
                 f"💵 <b>السعر:</b> <code>{c['price']}</code> (<b>{c['chg_24h']:+.1f}%</b> اليوم)\n"
+                f"📐 <b>المؤشرات الفنية (1H):</b>\n"
+                f"   • <b>الاتجاه (EMA):</b> {c['ema_trend']} (EMA20: <code>{c['ema20']}</code> | EMA50: <code>{c['ema50']}</code>)\n"
+                f"   • <b>الزخم والقوة:</b> RSI <b>{c['rsi']}</b> | MACD: <b>{c['macd_status']}</b> | فوليوم: <b>{c['vol_spike_ratio']}x</b>\n"
+                f"   • <b>البولينجر باند:</b> موقع السعر <b>{c['bb_pos_pct']}%</b> (<code>{c['bb_lower']}</code> - <code>{c['bb_upper']}</code>)\n"
                 f"🐋 <b>المحافظ الحية ({exch}):</b> شراء فوري <b>{c['taker_buy_pct']}%</b> | حيتان: {c['whale_buys']} شراء / {c['whale_sells']} بيع | دعم دفتر الأوامر: <b>{c['ob_support_pct']}%</b>\n"
+                f"📊 <b>قراءة المؤشرات:</b> {html.escape(str(sig.get('tech_read', '')))}\n"
                 f"🧠 <b>قراءة المحافظ:</b> {html.escape(str(sig.get('whale_read', '')))}\n"
-                f"📊 <b>التحليل الفني:</b> {html.escape(str(sig.get('tech_read', '')))}\n"
                 f"🎯 <b>الخطة:</b> دخول <code>{entry_low}</code> - <code>{entry_high}</code>\n"
                 f"   • هدف 1: <code>{tp1}</code> (<b>+{((tp1 - entry_high) / entry_high) * 100.0:.1f}%</b>) | هدف 2: <code>{tp2}</code> (<b>+{((tp2 - entry_high) / entry_high) * 100.0:.1f}%</b>)\n"
                 f"   • وقف خسارة: <code>{sl}</code> (<b>{((sl - entry_high) / entry_high) * 100.0:.1f}%</b>)\n"
@@ -817,7 +956,7 @@ def main():
             state["active_trades"].append({
                 "base": base,
                 "exchange": exch,
-                "strategy": str(sig.get("strategy", "Sniper V7")),
+                "strategy": str(sig.get("strategy", "Sniper Tech V8")),
                 "entry": entry_high,
                 "tp1": tp1,
                 "tp2": tp2,
@@ -828,7 +967,7 @@ def main():
             })
         send_telegram("\n".join(lines))
 
-    log.info(f"انتهت الدورة V7 | طلبات Gemini: {GEMINI_CALL_COUNT} | إشارات مرسلة: {len(valid_signals)} | الوقت: {round(time.time() - start_t, 1)}ث")
+    log.info(f"انتهت الدورة V8 | طلبات Gemini: {GEMINI_CALL_COUNT} | إشارات مرسلة: {len(valid_signals)} | الوقت: {round(time.time() - start_t, 1)}ث")
     save_state(state)
 
 
