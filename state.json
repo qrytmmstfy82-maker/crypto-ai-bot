@@ -10,24 +10,42 @@
     "ARMG": 1795064419,
     "RWUSD": 1795075218
   },
-  "loss_blacklist": {},
+  "loss_blacklist": {
+    "RWUSD": 1795167019
+  },
   "pending_scan": [],
   "tuning": {
     "min_whale_buy_normal": 60.0,
-    "min_whale_buy_defensive": 68.0,
+    "min_whale_buy_defensive": 75.0,
     "max_rsi": 72.0,
     "min_rr_ratio": 1.6,
     "min_tech_score": 75
   },
-  "strategy_stats": {},
+  "strategy_stats": {
+    "MTF EMA + MACD Confluence": {
+      "wins": 0,
+      "losses": 1
+    }
+  },
   "self_rules": [
     "إلغاء أي صفقة لا تظهر نشاط شراء حيتان ملموس (whale_buys > 0) في الأسواق ذات الخوف الشديد.",
     "تفعيل صفقات الشراء فقط إذا كان الـ tech_score يتجاوز 80 في حالة السوق الدفاعية.",
     "استخدام EMA20 كخط دفاع أول لوقف الخسارة في الاتجاه الصاعد القوي.",
-    "تجنب العملات التي تفتقر لسيولة الحيتان المباشرة في الأسواق الدفاعية."
+    "تجنب العملات التي تفتقر لسيولة الحيتان المباشرة في الأسواق الدفاعية.",
+    "تعديل سقف min_whale_buy_defensive ليكون 75% لضمان جودة السيولة."
   ],
-  "ai_notes": "نقص نشاط الحيتان في الأسواق الدفاعية يجعل الصفقات عالية المخاطر رغم قوة المؤشرات الفنية.",
-  "past_decisions": [],
+  "ai_notes": "الاعتماد على tech_score وحده لا يكفي في الأسواق الدفاعية؛ غياب نشاط الحيتان المباشر يجعل الصفقات عرضة للانهيار السريع.",
+  "past_decisions": [
+    {
+      "base": "RWUSD",
+      "exchange": "Binance",
+      "strategy": "MTF EMA + MACD Confluence",
+      "outcome": "LOSS",
+      "pnl_pct": -0.03,
+      "closed_at": "2026-11-19 11:30",
+      "evaluated": true
+    }
+  ],
   "active_trades": [
     {
       "base": "ETH",
@@ -52,18 +70,6 @@
       "tp1_hit": true,
       "whale_warned": false,
       "opened_at": "2026-11-19 07:00"
-    },
-    {
-      "base": "RWUSD",
-      "exchange": "Binance",
-      "strategy": "MTF EMA + MACD Confluence",
-      "entry": 1.0002,
-      "tp1": 1.0018,
-      "tp2": 1.0035,
-      "sl": 0.9999,
-      "tp1_hit": false,
-      "whale_warned": true,
-      "opened_at": "2026-11-19 10:00"
     }
   ]
 }
