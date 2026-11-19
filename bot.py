@@ -44,6 +44,7 @@ DEFAULT_TUNING = {
 CAIRO_TZ = timezone(timedelta(hours=2))
 STABLE_BASES = {
     "USDT", "USDC", "FDUSD", "TUSD", "BUSD", "DAI", "USDP", "USDE", "USD1",
+    "RWUSD", "USD0", "USDD", "PYUSD", "RLUSD", "GUSD", "FRAX", "LUSD", "CRVUSD",
     "EUR", "EURI", "AEUR", "PAXG", "XAUT", "WBTC", "WETH", "BETH", "WBETH"
 }
 LEVERAGED_SUFFIXES = ("UP", "DOWN", "BULL", "BEAR", "3L", "3S", "5L", "5S")
@@ -371,6 +372,11 @@ def calc_full_indicators(closes, highs, lows, vols, btc_chg_24h=0.0, coin_chg_24
     closes, highs, lows, vols = closes[:-1], highs[:-1], lows[:-1], vols[:-1]
     last_close = closes[-1]
     if last_close <= 0:
+        return None
+
+    # استبعاد العملات المستقرة التي تتحرك في نطاق ضيق جداً أقل من 0.8% خلال 24 ساعة
+    range_24h_pct = ((max(highs[-24:]) - min(lows[-24:])) / last_close) * 100.0
+    if range_24h_pct < 0.8:
         return None
 
     sum_4h = sum(vols[-4:])
