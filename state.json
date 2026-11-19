@@ -23,7 +23,7 @@
   },
   "strategy_stats": {
     "MTF EMA + MACD Confluence": {
-      "wins": 0,
+      "wins": 1,
       "losses": 1
     }
   },
@@ -34,7 +34,7 @@
     "تجنب العملات التي تفتقر لسيولة الحيتان المباشرة في الأسواق الدفاعية.",
     "تعديل سقف min_whale_buy_defensive ليكون 75% لضمان جودة السيولة."
   ],
-  "ai_notes": "العملات المرشحة تفتقر لنشاط الحيتان المباشر رغم قوة المؤشرات الفنية، مما يستوجب الحذر في السوق الدفاعي.",
+  "ai_notes": "العملات المرشحة تفتقر لنشاط الحيتان المباشر رغم قوة المؤشرات الفنية في سوق دفاعي، مما يستوجب الحذر.",
   "past_decisions": [
     {
       "base": "RWUSD",
@@ -43,6 +43,15 @@
       "outcome": "LOSS",
       "pnl_pct": -0.03,
       "closed_at": "2026-11-19 11:30",
+      "evaluated": true
+    },
+    {
+      "base": "ARMG",
+      "exchange": "Gate.io",
+      "strategy": "MTF EMA + MACD Confluence",
+      "outcome": "WIN_TP2",
+      "pnl_pct": 3.13,
+      "closed_at": "2026-11-19 14:00",
       "evaluated": true
     }
   ],
@@ -58,18 +67,6 @@
       "tp1_hit": true,
       "whale_warned": true,
       "opened_at": "2026-11-18 21:00"
-    },
-    {
-      "base": "ARMG",
-      "exchange": "Gate.io",
-      "strategy": "MTF EMA + MACD Confluence",
-      "entry": 186.2,
-      "tp1": 189.5,
-      "tp2": 191.6,
-      "sl": 188.99,
-      "tp1_hit": true,
-      "whale_warned": true,
-      "opened_at": "2026-11-19 07:00"
     }
   ]
 }
