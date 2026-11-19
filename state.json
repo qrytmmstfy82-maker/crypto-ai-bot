@@ -6,7 +6,8 @@
   "last_update_id": 508938803,
   "last_daily_report_date": "2026-11-18",
   "last_signal_time": {
-    "ETH": 1795028428
+    "ETH": 1795028428,
+    "ARMG": 1795064419
   },
   "loss_blacklist": {},
   "pending_scan": [],
@@ -25,7 +26,7 @@
     "تفعيل صفقات الشراء فقط إذا كان الـ tech_score يتجاوز 80 في حالة السوق الدفاعية.",
     "إلغاء أي صفقة لا تظهر نشاط شراء حيتان ملموس (whale_buys > 0) في الأسواق ذات الخوف الشديد."
   ],
-  "ai_notes": "في الأسواق الدفاعية، غياب نشاط الحيتان المباشر يلغي فرص الشراء حتى لو كانت المؤشرات الفنية قوية.",
+  "ai_notes": "تم رفع الحد الأدنى لـ tech_score في الأسواق الدفاعية لضمان جودة الصفقات وسط تقلبات البيتكوين.",
   "past_decisions": [],
   "active_trades": [
     {
@@ -39,6 +40,18 @@
       "tp1_hit": false,
       "whale_warned": true,
       "opened_at": "2026-11-18 21:00"
+    },
+    {
+      "base": "ARMG",
+      "exchange": "Gate.io",
+      "strategy": "MTF EMA + MACD Confluence",
+      "entry": 186.2,
+      "tp1": 189.5,
+      "tp2": 191.6,
+      "sl": 184.6,
+      "tp1_hit": false,
+      "whale_warned": false,
+      "opened_at": "2026-11-19 07:00"
     }
   ]
 }
