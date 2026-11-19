@@ -25,6 +25,10 @@
     "MTF EMA + MACD Confluence": {
       "wins": 1,
       "losses": 1
+    },
+    "Sniper Accumulation": {
+      "wins": 1,
+      "losses": 0
     }
   },
   "self_rules": [
@@ -34,7 +38,7 @@
     "تجنب العملات التي تفتقر لسيولة الحيتان المباشرة في الأسواق الدفاعية.",
     "تعديل سقف min_whale_buy_defensive ليكون 75% لضمان جودة السيولة."
   ],
-  "ai_notes": "في ظل الخوف الشديد، غياب نشاط الحيتان المباشر يجعل العملات المرشحة غير قابلة للتنفيذ رغم قوة المؤشرات الفنية.",
+  "ai_notes": "العملات ذات السيولة الضعيفة تفتقر لنشاط الحيتان الحقيقي رغم ارتفاع الـ tech_score، مما يستوجب تشديد معايير السيولة في الأسواق الدفاعية.",
   "past_decisions": [
     {
       "base": "RWUSD",
@@ -53,20 +57,16 @@
       "pnl_pct": 3.13,
       "closed_at": "2026-11-19 14:00",
       "evaluated": true
-    }
-  ],
-  "active_trades": [
+    },
     {
       "base": "ETH",
       "exchange": "Binance",
       "strategy": "Sniper Accumulation",
-      "entry": 1770.0,
-      "tp1": 1805.0,
-      "tp2": 1845.0,
-      "sl": 1790.7,
-      "tp1_hit": true,
-      "whale_warned": true,
-      "opened_at": "2026-11-18 21:00"
+      "outcome": "WIN_PROTECTED",
+      "pnl_pct": 0.99,
+      "closed_at": "2026-11-19 17:30",
+      "evaluated": true
     }
-  ]
+  ],
+  "active_trades": []
 }
