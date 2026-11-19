@@ -12,7 +12,8 @@
     "GRASS": 1795109417
   },
   "loss_blacklist": {
-    "RWUSD": 1795167019
+    "RWUSD": 1795167019,
+    "GRASS": 1795212022
   },
   "pending_scan": [],
   "tuning": {
@@ -25,7 +26,7 @@
   "strategy_stats": {
     "MTF EMA + MACD Confluence": {
       "wins": 1,
-      "losses": 1
+      "losses": 2
     },
     "Sniper Accumulation": {
       "wins": 1,
@@ -39,7 +40,7 @@
     "تجنب العملات التي تفتقر لسيولة الحيتان المباشرة في الأسواق الدفاعية.",
     "تعديل سقف min_whale_buy_defensive ليكون 75% لضمان جودة السيولة."
   ],
-  "ai_notes": "في ظل الخوف الشديد، يجب رفع معايير السيولة المباشرة وتجاهل العملات التي تفتقر لنشاط الحيتان الملموس رغم ارتفاع الـ tech_score.",
+  "ai_notes": "استراتيجية MTF EMA + MACD تفتقر للزخم في الأسواق الدفاعية، تم رفع سقف الـ tech_score لضمان جودة الدخول.",
   "past_decisions": [
     {
       "base": "RWUSD",
@@ -67,20 +68,16 @@
       "pnl_pct": 0.99,
       "closed_at": "2026-11-19 17:30",
       "evaluated": true
-    }
-  ],
-  "active_trades": [
+    },
     {
       "base": "GRASS",
       "exchange": "Gate.io",
       "strategy": "MTF EMA + MACD Confluence",
-      "entry": 0.4302,
-      "tp1": 0.4582,
-      "tp2": 0.485,
-      "sl": 0.414,
-      "tp1_hit": false,
-      "whale_warned": false,
-      "opened_at": "2026-11-19 19:31"
+      "outcome": "LOSS",
+      "pnl_pct": -3.77,
+      "closed_at": "2026-11-20 00:00",
+      "evaluated": true
     }
-  ]
+  ],
+  "active_trades": []
 }
