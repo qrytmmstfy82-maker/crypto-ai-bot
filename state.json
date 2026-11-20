@@ -4,7 +4,7 @@
   "capital_usd": 5000.0,
   "risk_pct": 1.5,
   "last_update_id": 508938804,
-  "last_daily_report_date": "2026-11-19",
+  "last_daily_report_date": "2026-11-20",
   "last_signal_time": {
     "ETH": 1795028428,
     "ARMG": 1795064419,
@@ -18,7 +18,8 @@
   "loss_blacklist": {
     "GRASS": 1795212022,
     "PORTAL": 1795289420,
-    "HMSTR": 1795289420
+    "HMSTR": 1795289420,
+    "COSTG": 1795294819
   },
   "pending_scan": [],
   "tuning": {
@@ -35,7 +36,7 @@
     },
     "Sniper Accumulation": {
       "wins": 1,
-      "losses": 1
+      "losses": 2
     }
   },
   "self_rules": [
@@ -46,7 +47,7 @@
     "استبعاد العملات التي تفتقر إلى نشاط حيتان ملموس (whale_buys) في ظروف السوق الدفاعية.",
     "إيقاف استراتيجية MTF EMA مؤقتاً للعملات ذات السيولة المنخفضة (total_vol_m < 1)."
   ],
-  "ai_notes": "العملات ذات السيولة المنخفضة جداً تفتقر لاستجابة الحيتان في الأسواق الدفاعية، مما يقلل من دقة إشارات MTF EMA.",
+  "ai_notes": "السيولة المنخفضة تزيد من حساسية الصفقات للانزلاق السعري في الأسواق الهابطة، يجب التركيز على العملات ذات الحجم التداولي الأعلى.",
   "past_decisions": [
     {
       "base": "RWUSD",
@@ -101,6 +102,15 @@
       "pnl_pct": -3.31,
       "closed_at": "2026-11-20 21:30",
       "evaluated": true
+    },
+    {
+      "base": "COSTG",
+      "exchange": "Gate.io",
+      "strategy": "Sniper Accumulation",
+      "outcome": "LOSS",
+      "pnl_pct": -0.73,
+      "closed_at": "2026-11-20 23:00",
+      "evaluated": true
     }
   ],
   "active_trades": [
@@ -115,18 +125,6 @@
       "tp1_hit": false,
       "whale_warned": false,
       "opened_at": "2026-11-20 17:00"
-    },
-    {
-      "base": "COSTG",
-      "exchange": "Gate.io",
-      "strategy": "Sniper Accumulation",
-      "entry": 1107.5,
-      "tp1": 1115.0,
-      "tp2": 1120.0,
-      "sl": 1105.5,
-      "tp1_hit": false,
-      "whale_warned": false,
-      "opened_at": "2026-11-20 22:30"
     }
   ]
 }
