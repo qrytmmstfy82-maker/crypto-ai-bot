@@ -13,7 +13,9 @@
     "BLESS": 1795186829,
     "PORTAL": 1795197620,
     "HMSTR": 1795197620,
-    "COSTG": 1795206620
+    "COSTG": 1795206620,
+    "DGAI": 1795210218,
+    "SAPIEN": 1795210218
   },
   "loss_blacklist": {
     "GRASS": 1795212022,
@@ -47,7 +49,7 @@
     "استبعاد العملات التي تفتقر إلى نشاط حيتان ملموس (whale_buys) في ظروف السوق الدفاعية.",
     "إيقاف استراتيجية MTF EMA مؤقتاً للعملات ذات السيولة المنخفضة (total_vol_m < 1)."
   ],
-  "ai_notes": "السيولة المنخفضة تزيد من حساسية الصفقات للانزلاق السعري في الأسواق الهابطة، يجب التركيز على العملات ذات الحجم التداولي الأعلى.",
+  "ai_notes": "السيولة المنخفضة في ظروف السوق الدفاعية تزيد من مخاطر الانزلاق السعري، يجب التركيز على العملات ذات الحجم التداولي المرتفع.",
   "past_decisions": [
     {
       "base": "RWUSD",
@@ -125,6 +127,30 @@
       "tp1_hit": false,
       "whale_warned": false,
       "opened_at": "2026-11-20 17:00"
+    },
+    {
+      "base": "DGAI",
+      "exchange": "Gate.io",
+      "strategy": "Sniper Accumulation",
+      "entry": 0.705,
+      "tp1": 0.725,
+      "tp2": 0.748,
+      "sl": 0.693,
+      "tp1_hit": false,
+      "whale_warned": false,
+      "opened_at": "2026-11-20 23:30"
+    },
+    {
+      "base": "SAPIEN",
+      "exchange": "Binance",
+      "strategy": "Sniper Accumulation",
+      "entry": 0.041,
+      "tp1": 0.0425,
+      "tp2": 0.044,
+      "sl": 0.0403,
+      "tp1_hit": false,
+      "whale_warned": false,
+      "opened_at": "2026-11-20 23:30"
     }
   ]
 }
