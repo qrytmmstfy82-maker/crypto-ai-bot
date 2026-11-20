@@ -15,7 +15,9 @@
     "HMSTR": 1795197620
   },
   "loss_blacklist": {
-    "GRASS": 1795212022
+    "GRASS": 1795212022,
+    "PORTAL": 1795289420,
+    "HMSTR": 1795289420
   },
   "pending_scan": [],
   "tuning": {
@@ -28,11 +30,11 @@
   "strategy_stats": {
     "MTF EMA + MACD Confluence": {
       "wins": 1,
-      "losses": 2
+      "losses": 3
     },
     "Sniper Accumulation": {
       "wins": 1,
-      "losses": 0
+      "losses": 1
     }
   },
   "self_rules": [
@@ -40,9 +42,10 @@
     "استخدام EMA20 كخط دفاع أول لوقف الخسارة في الاتجاه الصاعد القوي.",
     "تعديل سقف min_whale_buy_defensive ليكون 68% لضمان جودة السيولة الداخلة.",
     "إلغاء أي صفقة لا تظهر تفوقاً نسبياً (RS vs BTC) يتجاوز 5% في الأسواق الهابطة.",
-    "استبعاد العملات التي تفتقر إلى نشاط حيتان ملموس (whale_buys) في ظروف السوق الدفاعية."
+    "استبعاد العملات التي تفتقر إلى نشاط حيتان ملموس (whale_buys) في ظروف السوق الدفاعية.",
+    "إيقاف استراتيجية MTF EMA مؤقتاً للعملات ذات السيولة المنخفضة (total_vol_m < 1)."
   ],
-  "ai_notes": "السيولة الضعيفة في ظروف الخوف الشديد تتطلب تصفية صارمة لنشاط الحيتان الفعلي وليس فقط التوقعات الفنية.",
+  "ai_notes": "استراتيجية MTF EMA + MACD تفتقر للزخم في الأسواق الهابطة، يجب رفع معايير السيولة الفورية.",
   "past_decisions": [
     {
       "base": "RWUSD",
@@ -79,6 +82,24 @@
       "pnl_pct": -3.77,
       "closed_at": "2026-11-20 00:00",
       "evaluated": true
+    },
+    {
+      "base": "PORTAL",
+      "exchange": "Binance",
+      "strategy": "MTF EMA + MACD Confluence",
+      "outcome": "LOSS",
+      "pnl_pct": -3.43,
+      "closed_at": "2026-11-20 21:30",
+      "evaluated": true
+    },
+    {
+      "base": "HMSTR",
+      "exchange": "Binance",
+      "strategy": "Sniper Accumulation",
+      "outcome": "LOSS",
+      "pnl_pct": -3.31,
+      "closed_at": "2026-11-20 21:30",
+      "evaluated": true
     }
   ],
   "active_trades": [
@@ -93,30 +114,6 @@
       "tp1_hit": false,
       "whale_warned": false,
       "opened_at": "2026-11-20 17:00"
-    },
-    {
-      "base": "PORTAL",
-      "exchange": "Binance",
-      "strategy": "MTF EMA + MACD Confluence",
-      "entry": 0.01255,
-      "tp1": 0.01315,
-      "tp2": 0.01365,
-      "sl": 0.0122,
-      "tp1_hit": false,
-      "whale_warned": false,
-      "opened_at": "2026-11-20 20:01"
-    },
-    {
-      "base": "HMSTR",
-      "exchange": "Binance",
-      "strategy": "Sniper Accumulation",
-      "entry": 0.0001482,
-      "tp1": 0.000156,
-      "tp2": 0.000162,
-      "sl": 0.0001435,
-      "tp1_hit": false,
-      "whale_warned": false,
-      "opened_at": "2026-11-20 20:01"
     }
   ]
 }
