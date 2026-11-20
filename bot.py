@@ -15,7 +15,7 @@ GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 STATE_FILE = os.environ.get("STATE_FILE") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "state.json")
 
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "").strip() or "gemini-3.1-flash-lite-preview"
-GEMINI_FALLBACK_MODELS = ["gemini-3-flash-preview", "gemini-3.5-flash", "gemini-3.1-pro-preview"]
+GEMINI_FALLBACK_MODELS = ["gemini-3-flash-preview", "gemini-3.1-pro-preview"]
 IGNORED_MODELS = {"gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash", "gemini-1.5-pro"}
 
 BINANCE_API = "https://data-api.binance.vision"
@@ -25,13 +25,15 @@ GATE_API = "https://api.gateio.ws/api/v4"
 DEFAULT_CAPITAL_USD = 5000.0
 RISK_PER_TRADE_PCT = 1.5
 MAX_POSITION_PCT = 25.0
+MAX_TOTAL_EXPOSURE_PCT = 85.0     # الحد الأقصى لإجمالي السيولة المحجوزة في جميع الصفقات المفتوحة
 MIN_VOLUME_USD = 350_000          # يشمل أكبر عدد من العملات النشطة في المنصتين (حتى 500 عملة)
-MAX_SCAN_COINS = 500            # الحد الأقصى للعملات المفحوصة في الدورة الواحدة
+MAX_SCAN_COINS = 500              # الحد الأقصى للعملات المفحوصة في الدورة الواحدة
 MAX_SPREAD_PCT = 0.25
 MAX_FUNDING_RATE_PCT = 0.06
-MAX_ACTIVE_TRADES = 25
+MAX_ACTIVE_TRADES = 15
 COOLDOWN_SECONDS = 4 * 3600
 LOSS_BLACKLIST_SECONDS = 24 * 3600
+STALE_TRADE_SECONDS = 72 * 3600   # إغلاق الصفقة الراكدة تلقائياً بعد 72 ساعة لتحرير السيولة
 
 DEFAULT_TUNING = {
     "min_whale_buy_normal": 64.0,
@@ -50,11 +52,11 @@ STABLE_BASES = {
 LEVERAGED_SUFFIXES = ("UP", "DOWN", "BULL", "BEAR", "3L", "3S", "5L", "5S")
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
-log = logging.getLogger("SniperV9Pro")
+log = logging.getLogger("SniperV10Pro")
 
 SESSION = requests.Session()
 SESSION.mount("https://", HTTPAdapter(pool_connections=50, pool_maxsize=50, max_retries=2))
-SESSION.headers.update({"User-Agent": "SniperProMaxV9Pro/4.0"})
+SESSION.headers.update({"User-Agent": "SniperProMaxV10Pro/5.0"})
 GEMINI_CALL_COUNT = 0
 
 
@@ -86,7 +88,7 @@ def default_state():
         "self_rules": [
             "اشترط توافق ADX > 22 مع MFI > 50 واتجاه 1H+4H وسيولة حيتان حقيقية، وتجنب قمم البولينجر ونزيف البيتكوين."
         ],
-        "ai_notes": "تفعيل حزمة المؤشرات المتقدمة (ADX + MFI + ATR SL + حماية نزيف BTC).",
+        "ai_notes": "تفعيل حزمة المؤشرات المتقدمة V10 Pro (aggTrades + ATR Trailing + حماية المحفظة).",
         "past_decisions": [],
         "active_trades": [],
     }
@@ -120,11 +122,29 @@ def save_state(state):
 
 
 def send_telegram(text):
+    """إرسال رسائل تليجرام مع تقسيم ذكي يحافظ على سلامة وسوم HTML."""
     if not TELEGRAM_TOKEN or not CHAT_ID:
         return False
     url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
+    chunks = []
+    current = ""
+    for block in text.split("\n\n"):
+        if len(current) + len(block) + 2 <= 3900:
+            current = f"{current}\n\n{block}" if current else block
+        else:
+            if current:
+                chunks.append(current)
+            if len(block) <= 3900:
+                current = block
+            else:
+                for i in range(0, len(block), 3900):
+                    chunks.append(block[i:i + 3900])
+                current = ""
+    if current:
+        chunks.append(current)
+
     ok = True
-    for chunk in [text[i:i + 4000] for i in range(0, len(text), 4000)]:
+    for chunk in chunks:
         try:
             r = SESSION.post(
                 url,
@@ -132,13 +152,15 @@ def send_telegram(text):
                 timeout=15
             )
             if not r.ok:
+                log.warning(f"فشل إرسال تليجرام ({r.status_code}): {r.text[:200]}")
                 ok = False
-        except Exception:
+        except Exception as e:
+            log.warning(f"خطأ اتصال بتليجرام: {e}")
             ok = False
     return ok
 
 
-def process_telegram_commands(state, binance_map=None, gate_map=None):
+def process_telegram_commands(state, binance_all=None, gate_all=None):
     if not TELEGRAM_TOKEN or not CHAT_ID:
         return
     offset = int(state.get("last_update_id", 0)) + 1
@@ -172,7 +194,7 @@ def process_telegram_commands(state, binance_map=None, gate_map=None):
             send_telegram("⏸️ <b>تم إيقاف إشارات الدخول مؤقتاً.</b>\nسيستمر البوت في مراقبة الصفقات المفتوحة وتأمين الأرباح فقط. أرسل /resume للاستئناف.")
         elif cmd == "/resume":
             state["paused"] = False
-            send_telegram("▶️ <b>تم استئناف عمل القناص الثنائي V9 Pro (Binance + Gate.io) بالكامل.</b>")
+            send_telegram("▶️ <b>تم استئناف عمل القناص الثنائي V10 Pro (Binance + Gate.io) بالكامل.</b>")
         elif cmd == "/scan":
             state["force_scan_report"] = True
             send_telegram("🔎 <b>تم استلام طلب الفحص الفوري!</b>\nسيتم إرسال تقرير بأقوى 3 عملات مرشحة في نهاية هذه الدورة.")
@@ -181,12 +203,13 @@ def process_telegram_commands(state, binance_map=None, gate_map=None):
             if not active:
                 send_telegram("📭 <b>لا توجد صفقات مفتوحة حالياً.</b>")
             else:
-                t_lines = [f"📂 <b>الصفقات المفتوحة حالياً ({len(active)})</b>\n"]
+                total_alloc = sum(float(t.get("pos_usd", 0)) for t in active)
+                t_lines = [f"📂 <b>الصفقات المفتوحة حالياً ({len(active)})</b> | المحجوز: <b>{total_alloc:,.0f}$</b>\n"]
                 for idx, tr in enumerate(active, 1):
                     b = tr["base"]
                     ex = tr.get("exchange", "Binance")
                     entry = float(tr["entry"])
-                    cur_info = (gate_map or {}).get(b) if ex == "Gate.io" else (binance_map or {}).get(b)
+                    cur_info = (gate_all or {}).get(b) if ex == "Gate.io" else (binance_all or {}).get(b)
                     cur_p = cur_info["price"] if cur_info else entry
                     pnl = ((cur_p - entry) / entry) * 100.0
                     icon = "🟢" if pnl >= 0 else "🔴"
@@ -219,12 +242,14 @@ def process_telegram_commands(state, binance_map=None, gate_map=None):
                 send_telegram(f"💰 رأس المال الحالي: <b>{state.get('capital_usd', DEFAULT_CAPITAL_USD):,.0f}$</b>\nلتغييره أرسل: <code>/capital 6000</code>")
         elif cmd == "/status":
             t = state.get("tuning", DEFAULT_TUNING)
+            active = state.get("active_trades", [])
+            total_alloc = sum(float(tr.get("pos_usd", 0)) for tr in active)
             rules_txt = "\n".join([f"• {html.escape(r)}" for r in state.get("self_rules", [])[-3:]]) or "لا توجد قواعد مضافة بعد."
             send_telegram(
-                f"🧠 <b>حالة القناص الثنائي الاحترافي V9 Pro</b>\n"
+                f"🧠 <b>حالة القناص الثنائي الاحترافي V10 Pro</b>\n"
                 f"• الحالة: {'⏸️ متوقف مؤقتاً' if state.get('paused') else '🟢 نشط ويعمل'}\n"
                 f"• رأس المال: <b>{state.get('capital_usd', DEFAULT_CAPITAL_USD):,.0f}$</b> | المخاطرة: <b>{state.get('risk_pct', RISK_PER_TRADE_PCT)}%</b>\n"
-                f"• الصفقات المفتوحة: <b>{len(state.get('active_trades', []))}</b> | المحظورة 24س: <b>{len(state.get('loss_blacklist', {}))}</b>\n"
+                f"• الصفقات المفتوحة: <b>{len(active)}</b> (سيولة محجوزة: <b>{total_alloc:,.0f}$</b>) | المحظورة 24س: <b>{len(state.get('loss_blacklist', {}))}</b>\n"
                 f"⚙️ <b>معايير الفلترة الاحترافية:</b>\n"
                 f"• شراء الحيتان (عادي / دفاعي): <b>{t['min_whale_buy_normal']:.0f}%</b> / <b>{t['min_whale_buy_defensive']:.0f}%</b>\n"
                 f"• سقف RSI: <b>{t['max_rsi']:.0f}</b> | التقييم الفني: <b>{t.get('min_tech_score', 65)}/100</b> | R:R: <b>{t['min_rr_ratio']:.1f}</b>\n"
@@ -286,9 +311,9 @@ def is_valid_base(base):
 
 
 def fetch_all_tickers():
-    binance_map, gate_map = {}, {}
+    """يجلب كافة الأسعار الصالحة في المنصتين حتى لا تضيع مراقبة الصفقات المفتوحة إذا هبطت السيولة."""
+    binance_all, gate_all = {}, {}
 
-    # 1. Binance Spot
     try:
         r = SESSION.get(f"{BINANCE_API}/api/v3/ticker/24hr", timeout=15)
         if r.ok:
@@ -297,8 +322,8 @@ def fetch_all_tickers():
                 if sym.endswith("USDT"):
                     base = sym[:-4]
                     vol, price = float(item.get("quoteVolume", 0)), float(item.get("lastPrice", 0))
-                    if is_valid_base(base) and price > 0 and vol >= MIN_VOLUME_USD:
-                        binance_map[base] = {
+                    if is_valid_base(base) and price > 0:
+                        binance_all[base] = {
                             "symbol": sym,
                             "price": price,
                             "chg_24h": float(item.get("priceChangePercent", 0)),
@@ -307,7 +332,6 @@ def fetch_all_tickers():
     except Exception as e:
         log.warning(f"تعذر جلب Binance: {e}")
 
-    # 2. Gate.io Spot
     try:
         r = SESSION.get(f"{GATE_API}/spot/tickers", timeout=15)
         if r.ok:
@@ -316,8 +340,8 @@ def fetch_all_tickers():
                 if pair.endswith("_USDT"):
                     base = pair[:-5]
                     vol, price = float(item.get("quote_volume", 0)), float(item.get("last", 0))
-                    if is_valid_base(base) and price > 0 and vol >= MIN_VOLUME_USD:
-                        gate_map[base] = {
+                    if is_valid_base(base) and price > 0:
+                        gate_all[base] = {
                             "pair": pair,
                             "price": price,
                             "chg_24h": float(item.get("change_percentage", 0)),
@@ -326,7 +350,7 @@ def fetch_all_tickers():
     except Exception as e:
         log.warning(f"تعذر جلب Gate.io: {e}")
 
-    return binance_map, gate_map
+    return binance_all, gate_all
 
 
 def fetch_funding_rates_map():
@@ -370,7 +394,6 @@ def calc_wilder_rsi(closes, period=14):
 
 
 def calc_adx(highs, lows, closes, period=14):
-    """حساب مؤشر قوة الاتجاه ADX مع +DI و -DI."""
     if len(closes) < period * 2 + 2:
         return 20.0, 20.0, 20.0
     trs, plus_dms, minus_dms = [], [], []
@@ -406,7 +429,6 @@ def calc_adx(highs, lows, closes, period=14):
 
 
 def calc_mfi(highs, lows, closes, vols, period=14):
-    """حساب مؤشر تدفق السيولة Money Flow Index (MFI)."""
     if len(closes) <= period:
         return 50.0
     pos_flow, neg_flow = 0.0, 0.0
@@ -432,7 +454,6 @@ def calc_full_indicators(closes, highs, lows, vols, btc_chg_24h=0.0, coin_chg_24
     if last_close <= 0:
         return None
 
-    # استبعاد العملات المستقرة والبطيئة (أقل من 2.2% حركة في 24 ساعة)
     range_24h_pct = ((max(highs[-24:]) - min(lows[-24:])) / last_close) * 100.0
     if range_24h_pct < 2.2:
         return None
@@ -444,7 +465,6 @@ def calc_full_indicators(closes, highs, lows, vols, btc_chg_24h=0.0, coin_chg_24
     avg_vol_20 = sum(vols[-21:-1]) / 20.0 if len(vols) >= 21 else (sum(vols) / len(vols))
     vol_spike_ratio = round(vols[-1] / avg_vol_20, 2) if avg_vol_20 > 0 else 1.0
 
-    # طرد العملات ذات السيولة الضعيفة مقارنة بمتوسطها
     if vol_spike_ratio < 1.1:
         return None
 
@@ -452,7 +472,6 @@ def calc_full_indicators(closes, highs, lows, vols, btc_chg_24h=0.0, coin_chg_24
     adx, plus_di, minus_di = calc_adx(highs, lows, closes, 14)
     mfi = calc_mfi(highs, lows, closes, vols, 14)
 
-    # اشتراط وجود اتجاه حقيقي وسيولة صاعدة
     if adx < 22.0 or plus_di <= minus_di or mfi < 50.0:
         return None
 
@@ -468,7 +487,6 @@ def calc_full_indicators(closes, highs, lows, vols, btc_chg_24h=0.0, coin_chg_24
     ema50 = calc_ema_series(closes, 50)[-1]
     dist_ema20_pct = ((last_close - ema20) / ema20) * 100.0
 
-    # تجنب مطاردة الشموع المتضخمة البعيدة عن المتوسط
     if dist_ema20_pct > 4.0:
         return None
 
@@ -499,7 +517,6 @@ def calc_full_indicators(closes, highs, lows, vols, btc_chg_24h=0.0, coin_chg_24
     bb_width = bb_upper - bb_lower
     bb_pos_pct = ((last_close - bb_lower) / bb_width) * 100.0 if bb_width > 0 else 50.0
 
-    # منع الدخول على قمة البولينجر باند
     if bb_pos_pct > 78.0:
         return None
 
@@ -555,6 +572,7 @@ def calc_full_indicators(closes, highs, lows, vols, btc_chg_24h=0.0, coin_chg_24
         "plus_di": plus_di,
         "minus_di": minus_di,
         "mfi": mfi,
+        "atr_val": atr_val,
         "atr_pct": round(atr_pct, 2),
         "suggested_sl_atr": suggested_sl_atr,
         "vol_consistent": vol_consistent,
@@ -598,12 +616,11 @@ def check_4h_trend(base, exchange):
 
 
 def analyze_tech_stage1(base, b_info, g_info, btc_chg_24h):
-    """المرحلة 1 (سريعة جداً): فحص الشموع والمؤشرات الفنية لـ 500 عملة دون استنزاف طلبات الصفقات."""
     vols, names = [], []
-    if b_info:
+    if b_info and b_info["vol_usd"] >= MIN_VOLUME_USD:
         vols.append(("Binance", b_info["vol_usd"], b_info))
         names.append("Binance")
-    if g_info:
+    if g_info and g_info["vol_usd"] >= MIN_VOLUME_USD:
         vols.append(("Gate.io", g_info["vol_usd"], g_info))
         names.append("Gate.io")
     if not vols:
@@ -653,7 +670,7 @@ def analyze_tech_stage1(base, b_info, g_info, btc_chg_24h):
 
 
 def enrich_whales_stage2(item):
-    """المرحلة 2: فحص الحيتان والسبريد فقط للعملات التي اجتازت الشروط الفنية لحماية البوت من حظر IP."""
+    """استخدام aggTrades في Binance لتجميع أوامر الحيتان المتجزئة ومنع تفويتها."""
     exch = item["primary_exchange"]
     info = item.pop("_raw_info", {})
     taker_buy_pct, whale_buys, whale_sells, largest_buy_usd = 50.0, 0, 0, 0.0
@@ -662,13 +679,13 @@ def enrich_whales_stage2(item):
     if exch == "Binance":
         sym = info["symbol"]
         try:
-            r = SESSION.get(f"{BINANCE_API}/api/v3/trades", params={"symbol": sym, "limit": 100}, timeout=8)
+            r = SESSION.get(f"{BINANCE_API}/api/v3/aggTrades", params={"symbol": sym, "limit": 500}, timeout=8)
             if r.ok:
                 buy_vol, total_vol = 0.0, 0.0
                 for t in r.json():
-                    usd = float(t["price"]) * float(t["qty"])
+                    usd = float(t["p"]) * float(t["q"])
                     total_vol += usd
-                    if not bool(t.get("isBuyerMaker")):
+                    if not bool(t.get("m")):
                         buy_vol += usd
                         if usd >= 5000:
                             whale_buys += 1
@@ -696,7 +713,7 @@ def enrich_whales_stage2(item):
     else:
         pair = info["pair"]
         try:
-            r = SESSION.get(f"{GATE_API}/spot/trades", params={"currency_pair": pair, "limit": 100}, timeout=8)
+            r = SESSION.get(f"{GATE_API}/spot/trades", params={"currency_pair": pair, "limit": 200}, timeout=8)
             if r.ok:
                 buy_vol, total_vol = 0.0, 0.0
                 for t in r.json():
@@ -742,7 +759,7 @@ def enrich_whales_stage2(item):
 def check_live_whale_flow_dual(base, exchange):
     try:
         if exchange == "Gate.io":
-            r = SESSION.get(f"{GATE_API}/spot/trades", params={"currency_pair": f"{base}_USDT", "limit": 80}, timeout=8)
+            r = SESSION.get(f"{GATE_API}/spot/trades", params={"currency_pair": f"{base}_USDT", "limit": 150}, timeout=8)
             if r.ok:
                 buy_vol, total_vol, whale_sells = 0.0, 0.0, 0
                 for t in r.json():
@@ -755,13 +772,13 @@ def check_live_whale_flow_dual(base, exchange):
                 if total_vol > 0:
                     return round((buy_vol / total_vol) * 100.0, 1), whale_sells
         else:
-            r = SESSION.get(f"{BINANCE_API}/api/v3/trades", params={"symbol": f"{base}USDT", "limit": 80}, timeout=8)
+            r = SESSION.get(f"{BINANCE_API}/api/v3/aggTrades", params={"symbol": f"{base}USDT", "limit": 300}, timeout=8)
             if r.ok:
                 buy_vol, total_vol, whale_sells = 0.0, 0.0, 0
                 for t in r.json():
-                    usd = float(t["price"]) * float(t["qty"])
+                    usd = float(t["p"]) * float(t["q"])
                     total_vol += usd
-                    if not bool(t.get("isBuyerMaker")):
+                    if not bool(t.get("m")):
                         buy_vol += usd
                     elif usd >= 5000:
                         whale_sells += 1
@@ -772,7 +789,7 @@ def check_live_whale_flow_dual(base, exchange):
     return None
 
 
-def monitor_active_trades(state, binance_map, gate_map):
+def monitor_active_trades(state, binance_all, gate_all):
     active = state.get("active_trades", [])
     if not active:
         return
@@ -782,7 +799,7 @@ def monitor_active_trades(state, binance_map, gate_map):
     for tr in active:
         base = tr["base"]
         exch = tr.get("exchange", "Binance")
-        info = gate_map.get(base) if exch == "Gate.io" else binance_map.get(base)
+        info = gate_all.get(base) if exch == "Gate.io" else binance_all.get(base)
         if not info:
             still_active.append(tr)
             continue
@@ -790,6 +807,7 @@ def monitor_active_trades(state, binance_map, gate_map):
         cur = info["price"]
         entry, tp1, tp2, sl = float(tr["entry"]), float(tr["tp1"]), float(tr["tp2"]), float(tr["sl"])
         pnl_pct = ((cur - entry) / entry) * 100.0
+        opened_ts = int(tr.get("opened_ts", now_ts))
 
         if cur <= sl:
             outcome = "WIN_PROTECTED" if tr.get("tp1_hit") else "LOSS"
@@ -810,6 +828,16 @@ def monitor_active_trades(state, binance_map, gate_map):
             record_trade_outcome(state, tr, "WIN_TP2", pnl_pct)
             continue
 
+        # إغلاق الصفقة الراكدة إذا مرت 72 ساعة دون الوصول للأهداف لتحرير السيولة
+        if (now_ts - opened_ts) >= STALE_TRADE_SECONDS and not tr.get("tp1_hit"):
+            outcome = "WIN_TIMEOUT" if pnl_pct > 0.2 else "TIMEOUT_FLAT"
+            updates.append(
+                f"⏳ <b>إغلاق صفقة راكدة (72 ساعة) — {base}/USDT ({exch})</b>\n"
+                f"• الدخول: <code>{entry}</code> ← الحالي: <code>{cur}</code> (<b>{pnl_pct:+.2f}%</b>) — تم تحرير السيولة لفرص أقوى."
+            )
+            record_trade_outcome(state, tr, outcome, pnl_pct)
+            continue
+
         if cur >= tp1 and not tr.get("tp1_hit"):
             tr["tp1_hit"] = True
             tr["sl"] = entry
@@ -819,11 +847,13 @@ def monitor_active_trades(state, binance_map, gate_map):
                 f"• 🛡️ تم رفع وقف الخسارة تلقائياً لنقطة الدخول (<code>{entry}</code>)."
             )
         elif tr.get("tp1_hit"):
-            new_sl = format_price_smart(cur * 0.988)
+            atr_val = float(tr.get("atr_val", 0))
+            trail_dist = atr_val if atr_val > 0 else (cur * 0.015)
+            new_sl = format_price_smart(cur - trail_dist)
             if new_sl >= sl * 1.005:
                 tr["sl"] = new_sl
                 updates.append(
-                    f"📈 <b>رفع وقف الخسارة لحجز الأرباح — {base}/USDT ({exch})</b>\n"
+                    f"📈 <b>رفع وقف الخسارة الديناميكي (ATR) — {base}/USDT ({exch})</b>\n"
                     f"• السعر الحالي: <code>{cur}</code> (<b>{pnl_pct:+.2f}%</b>) — الوقف الجديد: <code>{new_sl}</code>"
                 )
 
@@ -873,9 +903,9 @@ def send_daily_scorecard_if_due(state):
     wins = sum(1 for d in todays if str(d.get("outcome", "")).startswith("WIN"))
     net_pnl = sum(float(d.get("pnl_pct", 0)) for d in todays)
     send_telegram(
-        f"📊 <b>التقرير اليومي لأداء القناص الثنائي V9 Pro ({today_str})</b>\n\n"
+        f"📊 <b>التقرير اليومي لأداء القناص الثنائي V10 Pro ({today_str})</b>\n\n"
         f"• الصفقات المغلقة اليوم: <b>{len(todays)}</b>\n"
-        f"• صفقات رابحة: <b>{wins}</b> ✅ | خاسرة: <b>{len(todays) - wins}</b> 🛑\n"
+        f"• صفقات رابحة: <b>{wins}</b> ✅ | خاسرة/أخرى: <b>{len(todays) - wins}</b> 🛑\n"
         f"• نسبة النجاح: <b>{(wins / len(todays)) * 100.0:.0f}%</b>\n"
         f"• صافي الحركة السعرية: <b>{net_pnl:+.2f}%</b>\n"
         f"• الصفقات المفتوحة حالياً: <b>{len(state.get('active_trades', []))}</b>"
@@ -885,6 +915,7 @@ def send_daily_scorecard_if_due(state):
 def call_gemini(prompt):
     global GEMINI_CALL_COUNT
     if not GEMINI_API_KEY:
+        log.warning("مفتاح GEMINI_API_KEY غير موجود!")
         return None
     models_to_try = [m for m in ([GEMINI_MODEL] + GEMINI_FALLBACK_MODELS) if m and m not in IGNORED_MODELS]
     payload = {
@@ -901,8 +932,9 @@ def call_gemini(prompt):
             )
             if r.ok:
                 return json.loads(r.json()["candidates"][0]["content"]["parts"][0]["text"])
-        except Exception:
-            pass
+            log.warning(f"فشل نموذج {model} ({r.status_code}): {r.text[:150]}")
+        except Exception as e:
+            log.warning(f"خطأ أثناء استدعاء {model}: {e}")
     return None
 
 
@@ -918,8 +950,10 @@ def run_self_evolving_brain(state, regime, candidates):
     if not candidates and not unevaluated:
         return []
 
+    clean_candidates = [{k: v for k, v in c.items() if k != "atr_val"} for c in candidates]
+
     prompt = f"""
-أنت العقل المدبر لنظام تداول كريبتو متكامل يمسح منصتي Binance و Gate.io معاً (Sniper Pro Ultra V9 Pro).
+أنت العقل المدبر لنظام تداول كريبتو متكامل يمسح منصتي Binance و Gate.io معاً (Sniper Pro Ultra V10 Pro).
 تم تزويدك بقراءات شاملة لكل عملة مرشحة:
 - `tech_score` (0-100)، `adx`، `plus_di`، `minus_di`، `mfi`، `ema20`، `ema50`، `macd_status`، `bb_pos_pct`.
 - `suggested_sl_atr`: وقف خسارة مقترح محسوب بـ 1.5x ATR.
@@ -929,7 +963,7 @@ def run_self_evolving_brain(state, regime, candidates):
 
 المطلوب:
 1. راجع الصفقات المنتهية حديثاً وحدّث المعايير (لا يُسمح بتخفيض min_whale_buy_defensive عن 75%).
-2. اختر الصفقات ذات الجودة العالية فقط (توافق 1H+4H مع ADX قوي وسيولة حيتان). اعتمد على `suggested_sl_atr` أو `ema50` لوضع وقف خسارة واقعي (`sl`) لا يُضرب بتذبذب عادي.
+2. اختر الصفقات ذات الجودة العالية فقط (توافق 1H+4H مع ADX قوي وسيولة حيتان). اجعل `entry_high` مساوياً للسعر الحالي `price` واعتمد على `suggested_sl_atr` أو `ema50` لوضع وقف خسارة واقعي (`sl`).
 3. اقبل قناعة 8/10 فأعلى بشرط ألا تقل نسبة العائد للمخاطرة عن {tuning['min_rr_ratio']}.
 
 حالة السوق: BTC {regime['btc_price']}$ (24س: {regime['btc_24h']:+.2f}% | 1س: {regime['btc_1h']:+.2f}%) | الخوف والطمع: {regime['fng_val']} | دفاعي: {regime['defensive']}
@@ -937,7 +971,7 @@ def run_self_evolving_brain(state, regime, candidates):
 إحصائيات الاستراتيجيات: {json.dumps(state.get('strategy_stats', {}), ensure_ascii=False)}
 الصفقات المنتهية للمراجعة: {json.dumps(unevaluated, ensure_ascii=False)}
 قواعدك الذاتية: {json.dumps(state.get('self_rules', []), ensure_ascii=False)}
-العملات المرشحة: {json.dumps(candidates, ensure_ascii=False)}
+العملات المرشحة: {json.dumps(clean_candidates, ensure_ascii=False)}
 
 أرجع JSON بهذه البنية الدقيقة فقط:
 {{
@@ -976,27 +1010,30 @@ def run_self_evolving_brain(state, regime, candidates):
 
 def main():
     start_t = time.time()
-    log.info("تشغيل القناص الثنائي الاحترافي (Binance + Gate.io - ADX + MFI + ATR) - Sniper V9 Pro")
+    log.info("تشغيل القناص الثنائي الاحترافي (Binance + Gate.io - aggTrades + ADX + MFI + ATR) - Sniper V10 Pro")
     state = load_state()
 
     regime = get_market_regime()
-    binance_map, gate_map = fetch_all_tickers()
-    process_telegram_commands(state, binance_map, gate_map)
+    binance_all, gate_all = fetch_all_tickers()
+    process_telegram_commands(state, binance_all, gate_all)
 
     now_ts = int(time.time())
     state["loss_blacklist"] = {k: v for k, v in state.get("loss_blacklist", {}).items() if int(v) > now_ts}
 
-    monitor_active_trades(state, binance_map, gate_map)
+    monitor_active_trades(state, binance_all, gate_all)
     send_daily_scorecard_if_due(state)
 
+    binance_active = {k: v for k, v in binance_all.items() if v["vol_usd"] >= MIN_VOLUME_USD}
+    gate_active = {k: v for k, v in gate_all.items() if v["vol_usd"] >= MIN_VOLUME_USD}
+
     log.info(f"BTC: {regime['btc_price']:,.0f}$ (24س: {regime['btc_24h']:+.2f}% | 1س: {regime['btc_1h']:+.2f}%) | الخوف والطمع: {regime['fng_val']} | دفاعي: {regime['defensive']} | مكابح: {regime['panic_brake']}")
-    log.info(f"العملات النشطة — Binance: {len(binance_map)} | Gate.io: {len(gate_map)}")
+    log.info(f"العملات النشطة — Binance: {len(binance_active)} | Gate.io: {len(gate_active)}")
 
     if state.get("paused") or regime["panic_brake"] or len(state.get("active_trades", [])) >= MAX_ACTIVE_TRADES:
         save_state(state)
         return
 
-    all_bases = set(binance_map.keys()) | set(gate_map.keys())
+    all_bases = set(binance_active.keys()) | set(gate_active.keys())
     active_bases = {t["base"] for t in state.get("active_trades", [])}
     blacklist, last_sig = state.get("loss_blacklist", {}), state.get("last_signal_time", {})
 
@@ -1004,7 +1041,7 @@ def main():
     for b in all_bases:
         if b in active_bases or b in blacklist or (now_ts - int(last_sig.get(b, 0))) < COOLDOWN_SECONDS:
             continue
-        b_i, g_i = binance_map.get(b), gate_map.get(b)
+        b_i, g_i = binance_active.get(b), gate_active.get(b)
         ref = b_i or g_i
         chg = ref["chg_24h"]
         if -5.0 <= chg <= 25.0:
@@ -1021,11 +1058,10 @@ def main():
 
     funding_map = fetch_funding_rates_map()
 
-    # المرحلة 1: فحص المؤشرات الفنية (EMA + MACD + RSI + ADX + MFI)
     tech_passed = []
     with ThreadPoolExecutor(max_workers=20) as ex:
         for res in ex.map(
-            lambda b: analyze_tech_stage1(b, binance_map.get(b), gate_map.get(b), regime["btc_24h"]),
+            lambda b: analyze_tech_stage1(b, binance_active.get(b), gate_active.get(b), regime["btc_24h"]),
             scan_batch
         ):
             if not res:
@@ -1043,7 +1079,6 @@ def main():
 
     tech_passed.sort(key=lambda x: x["tech_score"], reverse=True)
 
-    # المرحلة 2: فحص الحيتان والسبريد لأفضل 40 عملة اجتازت الفحص الفني
     all_analyzed = []
     candidates = []
     with ThreadPoolExecutor(max_workers=15) as ex:
@@ -1087,32 +1122,49 @@ def main():
     max_picks = 2 if regime["defensive"] else 4
     valid_signals, cand_map = [], {c["base"]: c for c in confirmed_candidates}
 
+    cap = float(state.get("capital_usd", DEFAULT_CAPITAL_USD))
+    risk_pct = float(state.get("risk_pct", RISK_PER_TRADE_PCT))
+    max_exposure_usd = cap * (MAX_TOTAL_EXPOSURE_PCT / 100.0)
+    current_exposure_usd = sum(float(t.get("pos_usd", 0)) for t in state.get("active_trades", []))
+
     for sig in signals:
         base = str(sig.get("base", "")).upper().strip()
         if base in cand_map and int(sig.get("confidence", 0)) >= min_conf:
+            c = cand_map[base]
+            live_price = float(c["price"])
+            entry_low = float(sig.get("entry_low", 0))
             entry_high = float(sig.get("entry_high", 0))
             tp1 = float(sig.get("tp1", 0))
             tp2 = float(sig.get("tp2", 0))
             sl = float(sig.get("sl", 0))
+
+            # التحقق من واقعية سعر الدخول (ضمن ±2% من السعر الفعلي)
+            if live_price <= 0 or abs(entry_high - live_price) / live_price > 0.02:
+                continue
+
             risk = entry_high - sl
             reward = tp1 - entry_high
             rr_ratio = (reward / risk) if risk > 0 else 0.0
 
-            if sl < entry_high < tp1 < tp2 and rr_ratio >= tuning["min_rr_ratio"]:
-                valid_signals.append((sig, cand_map[base]))
+            if entry_low <= entry_high and sl < entry_high < tp1 < tp2 and rr_ratio >= tuning["min_rr_ratio"]:
+                pos_usd, risk_usd = calculate_position_size(cap, risk_pct, entry_high, sl)
+                if current_exposure_usd + pos_usd > max_exposure_usd:
+                    log.info(f"تخطي {base} لتجاوز سقف انكشاف المحفظة ({max_exposure_usd:,.0f}$).")
+                    continue
+                current_exposure_usd += pos_usd
+                valid_signals.append((sig, c, pos_usd, risk_usd))
                 if len(valid_signals) >= max_picks:
                     break
 
     if valid_signals:
-        cap, risk_pct = float(state.get("capital_usd", DEFAULT_CAPITAL_USD)), float(state.get("risk_pct", RISK_PER_TRADE_PCT))
-        mode_txt = "🛡️ وضع دفاعي (تأكيد ADX+MFI+4H)" if regime["defensive"] else "⚡ وضع القناص الاحترافي V9 Pro"
+        mode_txt = "🛡️ وضع دفاعي (تأكيد ADX+MFI+4H)" if regime["defensive"] else "⚡ وضع القناص الاحترافي V10 Pro"
         lines = [
-            f"🎯 <b>رادار المنصتين (Binance + Gate.io) V9 Pro — أقوى ({len(valid_signals)}) فرص</b>",
+            f"🎯 <b>رادار المنصتين (Binance + Gate.io) V10 Pro — أقوى ({len(valid_signals)}) فرص</b>",
             f"🧭 الحالة: <b>{mode_txt}</b> | الخوف والطمع: <b>{regime['fng_val']}</b>",
             f"₿ البيتكوين: <b>{regime['btc_price']:,.0f}$</b> (24س: {regime['btc_24h']:+.2f}% | 1س: {regime['btc_1h']:+.2f}%)",
             f"💰 رأس المال: <b>{cap:,.0f}$</b> | المخاطرة: <b>{risk_pct}%</b>\n",
         ]
-        for idx, (sig, c) in enumerate(valid_signals, 1):
+        for idx, (sig, c, pos_usd, risk_usd) in enumerate(valid_signals, 1):
             base = c["base"]
             exch = c["primary_exchange"]
             entry_low = float(sig["entry_low"])
@@ -1120,12 +1172,11 @@ def main():
             tp1 = float(sig["tp1"])
             tp2 = float(sig["tp2"])
             sl = float(sig["sl"])
-            pos_usd, risk_usd = calculate_position_size(cap, risk_pct, entry_high, sl)
 
             lines.append(
                 f"<b>{idx}) 💎 {base}/USDT | ⭐ القناعة: {sig['confidence']}/10 | 📈 التقييم الفني: {c['tech_score']}/100</b>\n"
                 f"🟢 {html.escape(str(sig.get('risk_level', 'صفقة قناص MTF')))}\n"
-                f"💡 <b>الاستراتيجية:</b> {html.escape(str(sig.get('strategy', 'Sniper V9 Pro')))}\n"
+                f"💡 <b>الاستراتيجية:</b> {html.escape(str(sig.get('strategy', 'Sniper V10 Pro')))}\n"
                 f"🏦 <b>المنصة:</b> {c['platforms']} (الرصد من <b>{exch}</b>) | سيولة: <b>{c['total_vol_m']} مليون $</b> | سبريد: <b>{c['spread_pct']}%</b>\n"
                 f"💵 <b>السعر:</b> <code>{c['price']}</code> (<b>{c['chg_24h']:+.1f}%</b> اليوم | مقابل BTC: <b>{c['rs_vs_btc']:+.1f}%</b>)\n"
                 f"📐 <b>المؤشرات الاحترافية (1H + 4H):</b>\n"
@@ -1147,18 +1198,21 @@ def main():
             state["active_trades"].append({
                 "base": base,
                 "exchange": exch,
-                "strategy": str(sig.get("strategy", "Sniper V9 Pro")),
+                "strategy": str(sig.get("strategy", "Sniper V10 Pro")),
                 "entry": entry_high,
                 "tp1": tp1,
                 "tp2": tp2,
                 "sl": sl,
+                "atr_val": round(float(c.get("atr_val", 0)), 8),
+                "pos_usd": pos_usd,
                 "tp1_hit": False,
                 "whale_warned": False,
+                "opened_ts": now_ts,
                 "opened_at": datetime.now(CAIRO_TZ).strftime("%Y-%m-%d %H:%M")
             })
         send_telegram("\n".join(lines))
 
-    log.info(f"انتهت الدورة V9 Pro | طلبات Gemini: {GEMINI_CALL_COUNT} | إشارات مرسلة: {len(valid_signals)} | الوقت: {round(time.time() - start_t, 1)}ث")
+    log.info(f"انتهت الدورة V10 Pro | طلبات Gemini: {GEMINI_CALL_COUNT} | إشارات مرسلة: {len(valid_signals)} | الوقت: {round(time.time() - start_t, 1)}ث")
     save_state(state)
 
 
