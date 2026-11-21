@@ -3,10 +3,11 @@
   "force_scan_report": false,
   "capital_usd": 5000.0,
   "risk_pct": 1.5,
-  "last_update_id": 508938809,
+  "last_update_id": 508938810,
   "last_daily_report_date": "",
   "last_gemini_alert_ts": 0,
   "last_signal_created_ts": 1795230014,
+  "last_tuning_ts": 0,
   "last_signal_time": {},
   "loss_blacklist": {},
   "tuning": {
