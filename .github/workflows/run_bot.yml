@@ -1,20 +1,26 @@
-name: Binance & Gate AI Signal Bot
+name: Run Sniper V14 Pro Bot
 
 on:
+  schedule:
+    - cron: '*/15 * * * *'
   workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: sniper-bot-run
+  cancel-in-progress: false
+
 jobs:
   run-bot:
     runs-on: ubuntu-latest
-    steps:
-      - name: Set up job
-        run: echo "Starting bot..."
 
-      - name: Checkout code
+    steps:
+      - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: main
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -26,18 +32,22 @@ jobs:
           python -m pip install --upgrade pip
           pip install requests
 
-      - name: Run Signal Bot
-        timeout-minutes: 8
+      - name: Run bot
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           CHAT_ID: ${{ secrets.CHAT_ID }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ secrets.GEMINI_MODEL }}
         run: python bot.py
 
-      - name: Save state if updated
-        if: always()
+      - name: Commit and push updated state & CSV
         run: |
-          git config --local user.email "action@github.com"
-          git config --local user.name "actions-user"
-          git add state.json
-          git diff --staged --quiet || (git commit -m "Update bot state" && git push)
+          git config user.name "actions-user"
+          git config user.email "actions-user@users.noreply.github.com"
+          if [ -f state.json ]; then git add -f state.json; fi
+          if [ -f signals_history.csv ]; then git add -f signals_history.csv; fi
+          if ! git diff --cached --quiet; then
+            git commit -m "Update bot state"
+            git pull --rebase origin main
+            git push origin main
+          fi
