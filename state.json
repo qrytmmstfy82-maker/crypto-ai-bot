@@ -1,26 +1,42 @@
 {
   "paused": false,
-  "force_scan_report": true,
+  "force_scan_report": false,
   "capital_usd": 5000.0,
   "risk_pct": 1.5,
   "last_update_id": 508938809,
   "last_daily_report_date": "",
   "last_gemini_alert_ts": 0,
+  "last_signal_created_ts": 1795230014,
   "last_signal_time": {},
   "loss_blacklist": {},
-  "pending_scan": [],
   "tuning": {
-    "min_whale_buy_normal": 64.0,
-    "min_whale_buy_defensive": 75.0,
+    "min_whale_buy_normal": 62.0,
+    "min_whale_buy_defensive": 70.0,
     "max_rsi": 68.0,
     "min_rr_ratio": 1.7,
-    "min_tech_score": 65
+    "min_tech_score": 65,
+    "min_adx": 22.0,
+    "min_mfi": 50.0
   },
   "strategy_stats": {},
+  "exchange_stats": {
+    "Binance": {
+      "wins": 0,
+      "losses": 0
+    },
+    "Gate.io": {
+      "wins": 0,
+      "losses": 0
+    }
+  },
+  "learning_log": [
+    "بدء محرك التعلّم الذاتي الرياضي V13: البوت يراقب بصمة المؤشرات عند الدخول ويعدّل العتبات تلقائياً."
+  ],
+  "past_decisions": [],
+  "active_trades": [],
+  "pending_scan": [],
   "self_rules": [
     "اشترط توافق ADX > 22 مع MFI > 50 واتجاه 1H+4H وسيولة حيتان حقيقية، وتجنب قمم البولينجر ونزيف البيتكوين."
   ],
-  "ai_notes": "تفعيل حزمة المؤشرات المتقدمة V10 Pro (aggTrades + ATR Trailing + حماية المحفظة).",
-  "past_decisions": [],
-  "active_trades": []
+  "ai_notes": "تفعيل حزمة المؤشرات المتقدمة V10 Pro (aggTrades + ATR Trailing + حماية المحفظة)."
 }
