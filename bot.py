@@ -53,12 +53,12 @@ STALE_TRADE_SECONDS = 72 * 3600
 TUNING_COOLDOWN_SECONDS = 12 * 3600
 
 DEFAULT_TUNING = {
-    "min_whale_buy_normal": 58.0,
-    "min_whale_buy_defensive": 66.0,
+    "min_whale_buy_normal": 56.0,
+    "min_whale_buy_defensive": 63.0,
     "max_rsi": 68.0,
-    "min_rr_ratio": 1.7,
-    "min_tech_score": 65,
-    "min_adx": 22.0,
+    "min_rr_ratio": 1.65,
+    "min_tech_score": 63,
+    "min_adx": 21.0,
     "min_mfi": 50.0,
 }
 
@@ -74,10 +74,10 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(
 log = logging.getLogger("SniperV14Pro")
 
 SESSION = requests.Session()
-SESSION.trust_env = False  # تجاهل أي متغيرات بروكسي خارجية تسبب خطأ InvalidSchema
+SESSION.trust_env = False
 SESSION.mount("https://", HTTPAdapter(pool_connections=50, pool_maxsize=50, max_retries=2))
 SESSION.mount("http://", HTTPAdapter(pool_connections=10, pool_maxsize=10, max_retries=2))
-SESSION.headers.update({"User-Agent": "SniperProMaxV14Pro/9.2"})
+SESSION.headers.update({"User-Agent": "SniperProMaxV14Pro/9.4"})
 GEMINI_CALL_COUNT = 0
 
 
@@ -110,7 +110,7 @@ def default_state():
         "strategy_stats": {},
         "exchange_stats": {"Binance": {"wins": 0, "losses": 0}, "Gate.io": {"wins": 0, "losses": 0}},
         "learning_log": [
-            "بدء محرك التعلّم الذاتي الرياضي V14 Pro: تعديل إحصائي مستقر (عينة ≥ 8 صفقات + تهدئة 12س)."
+            "بدء محرك التعلّم الذاتي V14 Pro: دعم كشف التجميع المقسّم (TWAP) والصفقات الكبيرة."
         ],
         "past_decisions": [],
         "active_trades": [],
@@ -128,10 +128,16 @@ def load_state():
                     if k == "tuning" and isinstance(v, dict):
                         base["tuning"].update(v)
                         base["tuning"]["min_whale_buy_normal"] = max(
-                            55.0, min(float(base["tuning"].get("min_whale_buy_normal", 58.0)), 64.0)
+                            54.0, min(float(base["tuning"].get("min_whale_buy_normal", 56.0)), 60.0)
                         )
                         base["tuning"]["min_whale_buy_defensive"] = max(
-                            64.0, min(float(base["tuning"].get("min_whale_buy_defensive", 66.0)), 72.0)
+                            61.0, min(float(base["tuning"].get("min_whale_buy_defensive", 63.0)), 64.0)
+                        )
+                        base["tuning"]["min_tech_score"] = max(
+                            60, min(int(base["tuning"].get("min_tech_score", 63)), 72)
+                        )
+                        base["tuning"]["min_adx"] = max(
+                            20.0, min(float(base["tuning"].get("min_adx", 21.0)), 26.0)
                         )
                     else:
                         base[k] = v
@@ -300,16 +306,16 @@ def evolve_bot_mathematically(state, allow_loosen=True):
     now_ts = int(time.time())
 
     last_sig_ts = int(state.get("last_signal_created_ts", now_ts))
-    if allow_loosen and not unevaluated and (now_ts - last_sig_ts) >= 48 * 3600:
+    if allow_loosen and not unevaluated and (now_ts - last_sig_ts) >= 24 * 3600:
         old_whale = tuning["min_whale_buy_normal"]
         old_score = tuning["min_tech_score"]
-        tuning["min_whale_buy_normal"] = round(max(55.0, tuning["min_whale_buy_normal"] - 1.0), 1)
+        tuning["min_whale_buy_normal"] = round(max(54.0, tuning["min_whale_buy_normal"] - 1.0), 1)
         tuning["min_tech_score"] = max(60, int(tuning["min_tech_score"]) - 2)
-        tuning["min_adx"] = round(max(20.0, float(tuning.get("min_adx", 22.0)) - 0.5), 1)
+        tuning["min_adx"] = round(max(20.0, float(tuning.get("min_adx", 21.0)) - 0.5), 1)
         state["last_signal_created_ts"] = now_ts
         if tuning["min_whale_buy_normal"] != old_whale or tuning["min_tech_score"] != old_score:
             msg = (
-                f"تخفيف تدريجي تلقائي (سوق طبيعي بلا إشارات 48س): "
+                f"تخفيف تدريجي تلقائي (سوق طبيعي بلا إشارات 24س): "
                 f"الحيتان {old_whale}%→{tuning['min_whale_buy_normal']}% | "
                 f"التقييم {old_score}→{tuning['min_tech_score']}"
             )
@@ -343,16 +349,16 @@ def evolve_bot_mathematically(state, allow_loosen=True):
     loss_rsi = [float(d["entry_rsi"]) for d in losses if d.get("entry_rsi")]
 
     if win_rate < 50.0:
-        if loss_whales and (sum(loss_whales) / len(loss_whales)) < (sum(win_whales) / len(win_whales) if win_whales else 62.0):
-            new_w = round(min(64.0, tuning["min_whale_buy_normal"] + 1.5), 1)
+        if loss_whales and (sum(loss_whales) / len(loss_whales)) < (sum(win_whales) / len(win_whales) if win_whales else 60.0):
+            new_w = round(min(60.0, tuning["min_whale_buy_normal"] + 1.0), 1)
             if new_w != tuning["min_whale_buy_normal"]:
                 changes.append(f"حيتان {tuning['min_whale_buy_normal']}%→{new_w}%")
                 tuning["min_whale_buy_normal"] = new_w
-            tuning["min_whale_buy_defensive"] = round(min(72.0, tuning["min_whale_buy_defensive"] + 1.5), 1)
+            tuning["min_whale_buy_defensive"] = round(min(64.0, tuning["min_whale_buy_defensive"] + 1.0), 1)
 
-        if loss_adx and (sum(loss_adx) / len(loss_adx)) < 26.0:
-            old_adx = float(tuning.get("min_adx", 22.0))
-            new_adx = round(min(27.0, old_adx + 1.0), 1)
+        if loss_adx and (sum(loss_adx) / len(loss_adx)) < 25.0:
+            old_adx = float(tuning.get("min_adx", 21.0))
+            new_adx = round(min(26.0, old_adx + 1.0), 1)
             if new_adx != old_adx:
                 changes.append(f"ADX {old_adx}→{new_adx}")
                 tuning["min_adx"] = new_adx
@@ -363,22 +369,22 @@ def evolve_bot_mathematically(state, allow_loosen=True):
                 changes.append(f"سقف RSI {tuning['max_rsi']}→{new_rsi}")
                 tuning["max_rsi"] = new_rsi
 
-        new_score = min(76, int(tuning["min_tech_score"]) + 2)
+        new_score = min(72, int(tuning["min_tech_score"]) + 2)
         if new_score != tuning["min_tech_score"]:
             changes.append(f"التقييم {tuning['min_tech_score']}→{new_score}")
             tuning["min_tech_score"] = new_score
 
-        new_rr = round(min(2.3, tuning["min_rr_ratio"] + 0.1), 2)
+        new_rr = round(min(2.2, tuning["min_rr_ratio"] + 0.1), 2)
         if new_rr != tuning["min_rr_ratio"]:
             changes.append(f"R:R {tuning['min_rr_ratio']}→{new_rr}")
             tuning["min_rr_ratio"] = new_rr
 
     elif allow_loosen and win_rate >= 70.0 and total_counted >= 10:
-        new_w = round(max(56.0, tuning["min_whale_buy_normal"] - 1.0), 1)
+        new_w = round(max(55.0, tuning["min_whale_buy_normal"] - 1.0), 1)
         if new_w != tuning["min_whale_buy_normal"]:
             changes.append(f"حيتان {tuning['min_whale_buy_normal']}%→{new_w}%")
             tuning["min_whale_buy_normal"] = new_w
-        new_score = max(62, int(tuning["min_tech_score"]) - 1)
+        new_score = max(60, int(tuning["min_tech_score"]) - 1)
         if new_score != tuning["min_tech_score"]:
             changes.append(f"التقييم {tuning['min_tech_score']}→{new_score}")
             tuning["min_tech_score"] = new_score
@@ -511,8 +517,8 @@ def process_telegram_commands(state, binance_all=None, gate_all=None):
                 f"• الصفقات المفتوحة: <b>{len(active)}</b> (سيولة محجوزة: <b>{total_alloc:,.0f}$</b>) | المحظورة 24س: <b>{len(state.get('loss_blacklist', {}))}</b>\n"
                 f"⚙️ <b>المعايير المتعلّمة ذاتياً حالياً:</b>\n"
                 f"• شراء الحيتان (عادي / دفاعي): <b>{t['min_whale_buy_normal']:.1f}%</b> / <b>{t['min_whale_buy_defensive']:.1f}%</b>\n"
-                f"• سقف RSI: <b>{t['max_rsi']:.1f}</b> | التقييم الفني: <b>{t.get('min_tech_score', 65)}/100</b> | R:R: <b>{t['min_rr_ratio']:.2f}</b>\n"
-                f"• قوة الاتجاه والمال: <b>ADX ≥ {t.get('min_adx', 22.0):.1f}</b> | <b>MFI ≥ {t.get('min_mfi', 50.0):.0f}</b>\n"
+                f"• سقف RSI: <b>{t['max_rsi']:.1f}</b> | التقييم الفني: <b>{t.get('min_tech_score', 63)}/100</b> | R:R: <b>{t['min_rr_ratio']:.2f}</b>\n"
+                f"• قوة الاتجاه والمال: <b>ADX ≥ {t.get('min_adx', 21.0):.1f}</b> | <b>MFI ≥ {t.get('min_mfi', 50.0):.0f}</b>\n"
                 f"📈 <b>سجل التعلّم الذاتي للبوت:</b>\n{learn_txt}"
             )
         elif cmd == "/help":
@@ -570,7 +576,7 @@ def get_market_regime():
         "btc_1h": btc_1h,
         "fng_val": fng_val,
         "fng_label": fng_label,
-        "defensive": (fng_val <= 25) or (btc_24h <= -2.0) or (btc_1h <= -0.5),
+        "defensive": (btc_24h <= -2.0) or (btc_1h <= -0.5) or (fng_val <= 20 and btc_24h < 1.0),
         "panic_brake": (btc_1h <= -0.8) or (btc_24h <= -3.5),
     }
 
@@ -718,7 +724,7 @@ def calc_mfi(highs, lows, closes, quote_vols, period=14):
     return round(100.0 - (100.0 / (1.0 + mfr)), 1)
 
 
-def calc_full_indicators(closes, highs, lows, vols, btc_chg_24h=0.0, coin_chg_24h=0.0, min_adx=22.0, min_mfi=50.0):
+def calc_full_indicators(closes, highs, lows, vols, btc_chg_24h=0.0, coin_chg_24h=0.0, min_adx=21.0, min_mfi=50.0):
     if len(closes) < 55:
         return None
     closes, highs, lows, vols = closes[:-1], highs[:-1], lows[:-1], vols[:-1]
@@ -819,7 +825,7 @@ def calc_full_indicators(closes, highs, lows, vols, btc_chg_24h=0.0, coin_chg_24
 
     if adx >= 30.0:
         score += 14
-    elif adx >= 22.0:
+    elif adx >= 21.0:
         score += 9
 
     if 52.0 <= mfi <= 78.0:
@@ -941,10 +947,72 @@ def analyze_tech_stage1(base, b_info, g_info, btc_chg_24h, min_adx, min_mfi):
     return None
 
 
+def analyze_trade_flow_smart(trades_chrono, min_single_floor, max_single_cap, cluster_min_usd):
+    """
+    تحليل تدفق السيولة بذكاء مزدوج:
+    1) الصفقات الكبيرة المنفردة (عتبة ديناميكية تتكيف مع سيولة العملة).
+    2) التجميع المقسّم (TWAP Clusters): رصد 3+ أوامر شراء متتالية خلال 3 ثوانٍ.
+    """
+    if not trades_chrono:
+        return 50.0, 0, 0, 0, 0.0, 0.0
+
+    total_vol = sum(t["usd"] for t in trades_chrono)
+    avg_usd = (total_vol / len(trades_chrono)) if trades_chrono else 0.0
+    dynamic_whale_thresh = max(min_single_floor, min(max_single_cap, avg_usd * 4.5))
+
+    buy_vol, sell_vol = 0.0, 0.0
+    whale_buys, whale_sells = 0, 0
+    largest_buy_usd = 0.0
+    twap_clusters = 0
+
+    streak_count = 0
+    streak_usd = 0.0
+    last_buy_ts = 0
+
+    for t in trades_chrono:
+        usd = t["usd"]
+        is_buy = t["is_buy"]
+        ts_ms = t["ts_ms"]
+
+        if is_buy:
+            buy_vol += usd
+            if usd >= dynamic_whale_thresh:
+                whale_buys += 1
+            if usd > largest_buy_usd:
+                largest_buy_usd = usd
+
+            if streak_count == 0 or (ts_ms - last_buy_ts <= 3000):
+                streak_count += 1
+                streak_usd += usd
+                last_buy_ts = ts_ms
+            else:
+                if streak_count >= 3 and streak_usd >= cluster_min_usd:
+                    twap_clusters += 1
+                streak_count = 1
+                streak_usd = usd
+                last_buy_ts = ts_ms
+        else:
+            sell_vol += usd
+            if usd >= dynamic_whale_thresh:
+                whale_sells += 1
+            if streak_count >= 3 and streak_usd >= cluster_min_usd:
+                twap_clusters += 1
+            streak_count = 0
+            streak_usd = 0.0
+
+    if streak_count >= 3 and streak_usd >= cluster_min_usd:
+        twap_clusters += 1
+
+    taker_buy_pct = (buy_vol / total_vol * 100.0) if total_vol > 0 else 50.0
+    net_delta_usd = buy_vol - sell_vol
+    return taker_buy_pct, whale_buys, whale_sells, twap_clusters, largest_buy_usd, net_delta_usd
+
+
 def enrich_whales_stage2(item):
     exch = item["primary_exchange"]
     info = item.pop("_raw_info", {})
-    taker_buy_pct, whale_buys, whale_sells, largest_buy_usd = 50.0, 0, 0, 0.0
+    taker_buy_pct, whale_buys, whale_sells, twap_clusters = 50.0, 0, 0, 0
+    largest_buy_usd, net_delta_usd = 0.0, 0.0
     ob_support_pct, spread_pct = 50.0, 0.06
 
     if exch == "Binance":
@@ -952,20 +1020,16 @@ def enrich_whales_stage2(item):
         try:
             r = SESSION.get(f"{BINANCE_API}/api/v3/aggTrades", params={"symbol": sym, "limit": 500}, timeout=8)
             if r.ok:
-                buy_vol, total_vol = 0.0, 0.0
+                parsed = []
                 for t in r.json():
-                    usd = float(t["p"]) * float(t["q"])
-                    total_vol += usd
-                    if not bool(t.get("m")):
-                        buy_vol += usd
-                        if usd >= 5000:
-                            whale_buys += 1
-                        if usd > largest_buy_usd:
-                            largest_buy_usd = usd
-                    elif usd >= 5000:
-                        whale_sells += 1
-                if total_vol > 0:
-                    taker_buy_pct = (buy_vol / total_vol) * 100.0
+                    parsed.append({
+                        "usd": float(t["p"]) * float(t["q"]),
+                        "is_buy": not bool(t.get("m")),
+                        "ts_ms": int(t.get("T", 0)),
+                    })
+                taker_buy_pct, whale_buys, whale_sells, twap_clusters, largest_buy_usd, net_delta_usd = analyze_trade_flow_smart(
+                    parsed, min_single_floor=1500.0, max_single_cap=4500.0, cluster_min_usd=1200.0
+                )
         except Exception:
             pass
         try:
@@ -986,20 +1050,17 @@ def enrich_whales_stage2(item):
         try:
             r = SESSION.get(f"{GATE_API}/spot/trades", params={"currency_pair": pair, "limit": 200}, timeout=8)
             if r.ok:
-                buy_vol, total_vol = 0.0, 0.0
-                for t in r.json():
-                    usd = float(t["price"]) * float(t["amount"])
-                    total_vol += usd
-                    if t.get("side") == "buy":
-                        buy_vol += usd
-                        if usd >= 3000:
-                            whale_buys += 1
-                        if usd > largest_buy_usd:
-                            largest_buy_usd = usd
-                    elif usd >= 3000:
-                        whale_sells += 1
-                if total_vol > 0:
-                    taker_buy_pct = (buy_vol / total_vol) * 100.0
+                parsed = []
+                for t in reversed(r.json()):
+                    ts_val = int(float(t.get("create_time_ms") or (float(t.get("create_time", 0)) * 1000)))
+                    parsed.append({
+                        "usd": float(t["price"]) * float(t["amount"]),
+                        "is_buy": t.get("side") == "buy",
+                        "ts_ms": ts_val,
+                    })
+                taker_buy_pct, whale_buys, whale_sells, twap_clusters, largest_buy_usd, net_delta_usd = analyze_trade_flow_smart(
+                    parsed, min_single_floor=1000.0, max_single_cap=3000.0, cluster_min_usd=800.0
+                )
         except Exception:
             pass
         try:
@@ -1020,6 +1081,8 @@ def enrich_whales_stage2(item):
         "taker_buy_pct": round(taker_buy_pct, 1),
         "whale_buys": whale_buys,
         "whale_sells": whale_sells,
+        "twap_clusters": twap_clusters,
+        "net_delta_usd": round(net_delta_usd, 0),
         "largest_buy_usd": round(largest_buy_usd, 0),
         "ob_support_pct": round(ob_support_pct, 1),
         "spread_pct": round(spread_pct, 3),
@@ -1038,7 +1101,7 @@ def check_live_whale_flow_dual(base, exchange):
                     total_vol += usd
                     if t.get("side") == "buy":
                         buy_vol += usd
-                    elif usd >= 3000:
+                    elif usd >= 2000:
                         whale_sells += 1
                 if total_vol > 0:
                     return round((buy_vol / total_vol) * 100.0, 1), whale_sells
@@ -1051,7 +1114,7 @@ def check_live_whale_flow_dual(base, exchange):
                     total_vol += usd
                     if not bool(t.get("m")):
                         buy_vol += usd
-                    elif usd >= 5000:
+                    elif usd >= 3000:
                         whale_sells += 1
                 if total_vol > 0:
                     return round((buy_vol / total_vol) * 100.0, 1), whale_sells
@@ -1291,7 +1354,8 @@ def select_signals_with_ai(state, regime, candidates):
 1. اجعل `entry_high` مساوياً للسعر الحالي `price`، واجعل `entry_low` منطقة شراء منطقية أقل من `entry_high` بنسبة 0.5% إلى 1.5% (لا تضع 0.0 أبداً).
 2. اعتمد على `suggested_sl_atr` أو `ema50` لوضع وقف خسارة واقعي (`sl`) بمسافة بين 1.5% و 7% أسفل الدخول.
 3. اجعل `tp2` واقعياً لا يتجاوز +15% من الدخول، واقبل قناعة 8/10 فأعلى بشرط ألا تقل نسبة العائد للمخاطرة عن {tuning['min_rr_ratio']}.
-4. تجنب أي استراتيجية أثبتت ضعفها في هذه الإحصائيات: {json.dumps(state.get('strategy_stats', {}), ensure_ascii=False)}
+4. اكتب `whale_read` و `tech_read` بلغة عربية مالية واضحة دون ذكر أسماء متغيرات برمجية بالإنجليزية مثل taker_buy_pct أو twap_clusters.
+5. تجنب أي استراتيجية أثبتت ضعفها في هذه الإحصائيات: {json.dumps(state.get('strategy_stats', {}), ensure_ascii=False)}
 
 حالة السوق: BTC {regime['btc_price']}$ (24س: {regime['btc_24h']:+.2f}% | 1س: {regime['btc_1h']:+.2f}%) | الخوف والطمع: {regime['fng_val']}
 العملات المرشحة: {json.dumps(clean_candidates, ensure_ascii=False)}
@@ -1299,7 +1363,7 @@ def select_signals_with_ai(state, regime, candidates):
 أرجع JSON بهذه البنية الدقيقة فقط:
 {{
   "signals": [
-    {{"base": "XRP", "confidence": 9, "risk_level": "خطر منخفض", "strategy": "ADX + MFI + MTF Confluence", "entry_low": 0.0, "entry_high": 0.0, "tp1": 0.0, "tp2": 0.0, "sl": 0.0, "whale_read": "قراءة المحافظ والتمويل", "tech_read": "قراءة فريم 1H و 4H و ADX/MFI", "risk_note": "تحذير مخاطر"}}
+    {{"base": "XRP", "confidence": 9, "risk_level": "خطر منخفض", "strategy": "ADX + MFI + TWAP Accumulation", "entry_low": 0.0, "entry_high": 0.0, "tp1": 0.0, "tp2": 0.0, "sl": 0.0, "whale_read": "قراءة التجميع المقسم والمحافظ والتمويل", "tech_read": "قراءة فريم 1H و 4H و ADX/MFI", "risk_note": "تحذير مخاطر"}}
   ]
 }}
 """
@@ -1362,8 +1426,8 @@ def main():
     tuning = state.get("tuning", DEFAULT_TUNING)
     req_whale = tuning["min_whale_buy_defensive"] if regime["defensive"] else tuning["min_whale_buy_normal"]
     max_rsi = tuning["max_rsi"]
-    min_tech = tuning.get("min_tech_score", 65)
-    min_adx = float(tuning.get("min_adx", 22.0))
+    min_tech = tuning.get("min_tech_score", 63)
+    min_adx = float(tuning.get("min_adx", 21.0))
     min_mfi = float(tuning.get("min_mfi", 50.0))
 
     funding_map = fetch_funding_rates_map()
@@ -1395,15 +1459,17 @@ def main():
     with ThreadPoolExecutor(max_workers=15) as ex:
         for res in ex.map(enrich_whales_stage2, tech_passed[:40]):
             all_analyzed.append(res)
+            has_whale_or_twap = (res["whale_buys"] >= 1) or (res["twap_clusters"] >= 2)
             if (
                 res["taker_buy_pct"] >= req_whale
-                and res["whale_buys"] >= 1
+                and res["net_delta_usd"] > 0
+                and has_whale_or_twap
                 and res["whale_buys"] >= res["whale_sells"]
                 and res["spread_pct"] <= MAX_SPREAD_PCT
             ):
                 candidates.append(res)
 
-    candidates.sort(key=lambda x: (x["tech_score"], x["taker_buy_pct"]), reverse=True)
+    candidates.sort(key=lambda x: (x["tech_score"], x["taker_buy_pct"], x["twap_clusters"]), reverse=True)
     top_candidates = candidates[:10]
 
     confirmed_candidates = []
@@ -1415,7 +1481,7 @@ def main():
 
     log.info(
         f"قمع الفلترة: مسح {len(scan_batch)} -> فني 1H: {len(tech_passed)} -> "
-        f"حيتان (≥{req_whale:.1f}%): {len(candidates)} -> تأكيد 4H: {len(confirmed_candidates)}"
+        f"حيتان/TWAP (≥{req_whale:.1f}%): {len(candidates)} -> تأكيد 4H: {len(confirmed_candidates)}"
     )
 
     if state.get("force_scan_report"):
@@ -1427,7 +1493,7 @@ def main():
             for i, w in enumerate(top_watch, 1):
                 w_lines.append(
                     f"{i}) <b>{w['base']}/USDT ({w['primary_exchange']})</b> — التقييم الفني: <b>{w['tech_score']}/100</b>\n"
-                    f"   • السعر: <code>{w['price']}</code> ({w['chg_24h']:+.1f}%) | حيتان: <b>{w['taker_buy_pct']}%</b> ({w['whale_buys']}/{w['whale_sells']})\n"
+                    f"   • السعر: <code>{w['price']}</code> ({w['chg_24h']:+.1f}%) | شراء فوري: <b>{w['taker_buy_pct']}%</b> | حيتان: {w['whale_buys']}/{w['whale_sells']} | TWAP: <b>{w['twap_clusters']}</b>\n"
                     f"   • ADX: <b>{w['adx']}</b> | MFI: <b>{w['mfi']}</b> | RSI: <b>{w['rsi']}</b>"
                 )
             send_telegram("\n".join(w_lines))
@@ -1518,7 +1584,7 @@ def main():
                 f"   • <b>فريم 1 ساعة:</b> {c['ema_trend']} (EMA20: <code>{c['ema20']}</code> | EMA50: <code>{c['ema50']}</code>)\n"
                 f"   • <b>الزخم والفوليوم:</b> RSI <b>{c['rsi']}</b> | MACD: <b>{c['macd_status']}</b> | فوليوم: <b>{c['vol_spike_ratio']}x</b>\n"
                 f"   • <b>البولينجر باند:</b> موقع السعر <b>{c['bb_pos_pct']}%</b> (<code>{c['bb_lower']}</code> - <code>{c['bb_upper']}</code>)\n"
-                f"🐋 <b>المحافظ والفيوتشر ({exch}):</b> شراء فوري <b>{c['taker_buy_pct']}%</b> | حيتان: {c['whale_buys']}/{c['whale_sells']} | تمويل: {f_txt}\n"
+                f"🐋 <b>المحافظ والتجميع ({exch}):</b> شراء فوري <b>{c['taker_buy_pct']}%</b> | تجميع مقسّم (TWAP): <b>{c['twap_clusters']} موجات</b> | حيتان: {c['whale_buys']}/{c['whale_sells']} | تمويل: {f_txt}\n"
                 f"📊 <b>قراءة المؤشرات:</b> {html.escape(str(sig.get('tech_read', '')))}\n"
                 f"🧠 <b>قراءة المحافظ:</b> {html.escape(str(sig.get('whale_read', '')))}\n"
                 f"🎯 <b>الخطة:</b> دخول <code>{entry_low}</code> - <code>{entry_high}</code>\n"
