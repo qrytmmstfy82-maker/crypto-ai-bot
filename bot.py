@@ -21,24 +21,28 @@ GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "").strip() or "gemini-3.1-flash-l
 GEMINI_FALLBACK_MODELS = ["gemini-3-flash-preview", "gemini-3.1-pro-preview", "gemini-2.5-flash"]
 IGNORED_MODELS = {"gemini-2.0-flash", "gemini-1.5-flash", "gemini-1.5-pro"}
 
-BINANCE_API = "https://data-api.binance.vision"
-BINANCE_FAPI = "https://fapi.binance.com"
-GATE_API = "https://api.gateio.ws/api/v4"
+BINANCE_API = "[https://data-api.binance.vision](https://data-api.binance.vision)"
+BINANCE_FAPI = "[https://fapi.binance.com](https://fapi.binance.com)"
+GATE_API = "[https://api.gateio.ws/api/v4](https://api.gateio.ws/api/v4)"
 
 DEFAULT_CAPITAL_USD = 5000.0
 RISK_PER_TRADE_PCT = 1.5
 MAX_POSITION_PCT = 25.0
-MAX_TOTAL_EXPOSURE_PCT = 85.0     # الحد الأقصى لإجمالي السيولة المحجوزة في جميع الصفقات المفتوحة
-MIN_VOLUME_USD = 350_000          # يشمل أكبر عدد من العملات النشطة في المنصتين (حتى 500 عملة)
-MAX_SCAN_COINS = 500              # الحد الأقصى للعملات المفحوصة في الدورة الواحدة
+MAX_TOTAL_EXPOSURE_PCT = 85.0       # الحد الأقصى لإجمالي السيولة المحجوزة في جميع الصفقات المفتوحة
+MIN_VOLUME_USD = 350_000            # يشمل أكبر عدد من العملات النشطة في المنصتين (حتى 500 عملة)
+MAX_SCAN_COINS = 500                # الحد الأقصى للعملات المفحوصة في الدورة الواحدة
 MAX_SPREAD_PCT = 0.25
 MAX_FUNDING_RATE_PCT = 0.06
-MAX_TP2_GAIN_PCT = 18.0           # سقف واقعي للهدف الثاني
+MAX_TP2_GAIN_PCT = 18.0             # سقف واقعي للهدف الثاني
+MIN_SL_DIST_PCT = 1.2               # الحد الأدنى لمسافة وقف الخسارة لمنع تضخم حجم المركز
+MAX_SL_DIST_PCT = 8.0               # الحد الأقصى لمسافة وقف الخسارة لحماية العائد للمخاطرة
 MAX_ACTIVE_TRADES = 15
+MAX_NEW_PICKS_NORMAL = 3            # الحد الأقصى للصفقات الجديدة في الدورة الواحدة (حماية الارتباط)
+MAX_NEW_PICKS_DEFENSIVE = 2         # الحد الأقصى للصفقات الجديدة في الوضع الدفاعي
 COOLDOWN_SECONDS = 4 * 3600
 LOSS_BLACKLIST_SECONDS = 24 * 3600
-STALE_TRADE_SECONDS = 72 * 3600   # إغلاق الصفقة الراكدة تلقائياً بعد 72 ساعة لتحرير السيولة
-TUNING_COOLDOWN_SECONDS = 12 * 3600  # فترة تهدئة 12 ساعة بين كل تعديل ذاتي وآخر لمنع الضوضاء
+STALE_TRADE_SECONDS = 72 * 3600     # إغلاق الصفقة الراكدة تلقائياً بعد 72 ساعة لتحرير السيولة
+TUNING_COOLDOWN_SECONDS = 12 * 3600 # فترة تهدئة 12 ساعة بين كل تعديل ذاتي وآخر لمنع الضوضاء
 
 DEFAULT_TUNING = {
     "min_whale_buy_normal": 58.0,
@@ -63,7 +67,7 @@ log = logging.getLogger("SniperV14Pro")
 
 SESSION = requests.Session()
 SESSION.mount("https://", HTTPAdapter(pool_connections=50, pool_maxsize=50, max_retries=2))
-SESSION.headers.update({"User-Agent": "SniperProMaxV14Pro/9.0"})
+SESSION.headers.update({"User-Agent": "SniperProMaxV14Pro/9.1"})
 GEMINI_CALL_COUNT = 0
 
 
@@ -113,7 +117,6 @@ def load_state():
                 for k, v in data.items():
                     if k == "tuning" and isinstance(v, dict):
                         base["tuning"].update(v)
-                        # حدود متطابقة تماماً مع محرك التعلّم الذاتي حتى لا تُمسح تعديلاته عند إعادة التشغيل
                         base["tuning"]["min_whale_buy_normal"] = max(
                             55.0, min(float(base["tuning"].get("min_whale_buy_normal", 58.0)), 64.0)
                         )
@@ -156,10 +159,99 @@ def append_csv_history(row_dict):
         log.warning(f"تعذر التدوين في CSV ({type(e).__name__})")
 
 
+def build_stats_report(state):
+    """تجميع إحصائيات الأداء الشاملة من CSV (إن وُجد) ومن الذاكرة الداخلية."""
+    closed_rows = []
+    if os.path.exists(HISTORY_CSV_FILE):
+        try:
+            with open(HISTORY_CSV_FILE, "r", encoding="utf-8") as f:
+                reader = csv.DictReader(f)
+                for row in reader:
+                    if row.get("event") == "CLOSE" and row.get("pnl_pct") not in (None, ""):
+                        closed_rows.append({
+                            "base": row.get("base", ""),
+                            "exchange": row.get("exchange", "Binance"),
+                            "strategy": row.get("strategy", "Sniper General"),
+                            "pnl_pct": float(row.get("pnl_pct", 0.0)),
+                            "outcome": row.get("outcome", ""),
+                        })
+        except Exception as e:
+            log.warning(f"تعذر قراءة CSV للإحصائيات ({type(e).__name__})")
+
+    if not closed_rows:
+        for d in state.get("past_decisions", []):
+            closed_rows.append({
+                "base": d.get("base", ""),
+                "exchange": d.get("exchange", "Binance"),
+                "strategy": d.get("strategy", "Sniper General"),
+                "pnl_pct": float(d.get("pnl_pct", 0.0)),
+                "outcome": d.get("outcome", ""),
+            })
+
+    if not closed_rows:
+        return (
+            "📊 <b>إحصائيات الأداء (Sniper V14 Pro)</b>\n\n"
+            "لا توجد صفقات مغلقة مسجّلة حتى الآن.\n"
+            f"• الصفقات المفتوحة حالياً: <b>{len(state.get('active_trades', []))}</b>"
+        )
+
+    total = len(closed_rows)
+    wins = [r for r in closed_rows if r["pnl_pct"] > 0.0]
+    losses = [r for r in closed_rows if r["pnl_pct"] < 0.0]
+    evens = total - len(wins) - len(losses)
+    counted = len(wins) + len(losses)
+    win_rate = (len(wins) / counted * 100.0) if counted > 0 else 0.0
+    net_pnl = sum(r["pnl_pct"] for r in closed_rows)
+    avg_win = (sum(r["pnl_pct"] for r in wins) / len(wins)) if wins else 0.0
+    avg_loss = (sum(r["pnl_pct"] for r in losses) / len(losses)) if losses else 0.0
+
+    ex_summary = {}
+    st_summary = {}
+    for r in closed_rows:
+        ex = r["exchange"] or "Binance"
+        ex_d = ex_summary.setdefault(ex, {"w": 0, "l": 0, "pnl": 0.0})
+        ex_d["pnl"] += r["pnl_pct"]
+        if r["pnl_pct"] > 0:
+            ex_d["w"] += 1
+        elif r["pnl_pct"] < 0:
+            ex_d["l"] += 1
+
+        st = r["strategy"] or "Sniper General"
+        st_d = st_summary.setdefault(st, {"w": 0, "l": 0, "pnl": 0.0})
+        st_d["pnl"] += r["pnl_pct"]
+        if r["pnl_pct"] > 0:
+            st_d["w"] += 1
+        elif r["pnl_pct"] < 0:
+            st_d["l"] += 1
+
+    ex_lines = []
+    for ex, d in ex_summary.items():
+        tot_ex = d["w"] + d["l"]
+        wr_ex = (d["w"] / tot_ex * 100.0) if tot_ex > 0 else 0.0
+        ex_lines.append(f"• <b>{html.escape(ex)}:</b> {d['w']} ربح / {d['l']} خسارة ({wr_ex:.0f}%) | صافي: <b>{d['pnl']:+.2f}%</b>")
+
+    sorted_strats = sorted(st_summary.items(), key=lambda x: (x[1]["pnl"], x[1]["w"]), reverse=True)[:5]
+    st_lines = []
+    for st, d in sorted_strats:
+        tot_st = d["w"] + d["l"]
+        wr_st = (d["w"] / tot_st * 100.0) if tot_st > 0 else 0.0
+        st_lines.append(f"• <b>{html.escape(st)}:</b> {d['w']}W/{d['l']}L ({wr_st:.0f}%) | <b>{d['pnl']:+.2f}%</b>")
+
+    return (
+        f"📊 <b>التقرير الإحصائي الشامل — Sniper V14 Pro</b>\n\n"
+        f"• إجمالي الصفقات المغلقة: <b>{total}</b> (ربح: <b>{len(wins)}</b> ✅ | خسارة: <b>{len(losses)}</b> 🛑 | تعادل: <b>{evens}</b>)\n"
+        f"• نسبة النجاح الصافية: <b>{win_rate:.1f}%</b>\n"
+        f"• صافي الحركة السعرية التراكمي: <b>{net_pnl:+.2f}%</b>\n"
+        f"• متوسط الصفقة الرابحة: <b>{avg_win:+.2f}%</b> | الخاسرة: <b>{avg_loss:+.2f}%</b>\n\n"
+        f"🏦 <b>الأداء حسب المنصة:</b>\n" + "\n".join(ex_lines) + "\n\n"
+        f"🎯 <b>أبرز الاستراتيجيات:</b>\n" + "\n".join(st_lines)
+    )
+
+
 def send_telegram(text):
     if not TELEGRAM_TOKEN or not CHAT_ID:
         return False
-    url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
+    url = f"[https://api.telegram.org/bot](https://api.telegram.org/bot){TELEGRAM_TOKEN}/sendMessage"
     chunks = []
     current = ""
     for block in text.split("\n\n"):
@@ -205,7 +297,6 @@ def evolve_bot_mathematically(state, allow_loosen=True):
     unevaluated = [d for d in decisions if not d.get("evaluated")]
     now_ts = int(time.time())
 
-    # 1. التكيف التلقائي إذا طال الجفاف 48 ساعة في سوق طبيعي ونشط فقط
     last_sig_ts = int(state.get("last_signal_created_ts", now_ts))
     if allow_loosen and not unevaluated and (now_ts - last_sig_ts) >= 48 * 3600:
         old_whale = tuning["min_whale_buy_normal"]
@@ -231,13 +322,11 @@ def evolve_bot_mathematically(state, allow_loosen=True):
     for d in unevaluated:
         d["evaluated"] = True
 
-    # تحليل آخر 20 صفقة مغلقة
     window = decisions[-20:]
     wins = [d for d in window if float(d.get("pnl_pct", 0)) > 0.0]
     losses = [d for d in window if float(d.get("pnl_pct", 0)) < 0.0]
     total_counted = len(wins) + len(losses)
 
-    # اشتراط عينة كافية (8 صفقات) وفترة تهدئة 12 ساعة لمنع التذبذب العشوائي
     if total_counted < 8:
         return
     if (now_ts - int(state.get("last_tuning_ts", 0))) < TUNING_COOLDOWN_SECONDS:
@@ -306,7 +395,7 @@ def process_telegram_commands(state, binance_all=None, gate_all=None):
     offset = int(state.get("last_update_id", 0)) + 1
     try:
         r = SESSION.get(
-            f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/getUpdates",
+            f"[https://api.telegram.org/bot](https://api.telegram.org/bot){TELEGRAM_TOKEN}/getUpdates",
             params={"offset": offset, "timeout": 1},
             timeout=6
         )
@@ -338,6 +427,8 @@ def process_telegram_commands(state, binance_all=None, gate_all=None):
         elif cmd == "/scan":
             state["force_scan_report"] = True
             send_telegram("🔎 <b>تم استلام طلب الفحص الفوري!</b>\nسيتم إرسال تقرير بأقوى 3 عملات مرشحة في نهاية هذه الدورة.")
+        elif cmd == "/stats":
+            send_telegram(build_stats_report(state))
         elif cmd == "/trades":
             active = state.get("active_trades", [])
             if not active:
@@ -422,6 +513,18 @@ def process_telegram_commands(state, binance_all=None, gate_all=None):
                 f"• قوة الاتجاه والمال: <b>ADX ≥ {t.get('min_adx', 22.0):.1f}</b> | <b>MFI ≥ {t.get('min_mfi', 50.0):.0f}</b>\n"
                 f"📈 <b>سجل التعلّم الذاتي للبوت:</b>\n{learn_txt}"
             )
+        elif cmd == "/help":
+            send_telegram(
+                "🤖 <b>أوامر التحكم في القناص V14 Pro:</b>\n\n"
+                "• <code>/status</code> — حالة البوت والمعايير المتعلّمة\n"
+                "• <code>/trades</code> — عرض الصفقات المفتوحة وأرباحها الحية\n"
+                "• <code>/stats</code> — إحصائيات النجاح والأداء لكل منصة واستراتيجية\n"
+                "• <code>/scan</code> — فحص فوري لأقوى 3 عملات مرشحة\n"
+                "• <code>/close BTC</code> — إغلاق صفقة يدوياً\n"
+                "• <code>/capital 6000</code> — تعديل رأس المال\n"
+                "• <code>/pause</code> | <code>/resume</code> — إيقاف/استئناف الإشارات الجديدة\n"
+                "• <code>/reset</code> — تصفير الذاكرة والصفقات"
+            )
 
 
 def get_market_regime():
@@ -452,7 +555,7 @@ def get_market_regime():
     except Exception:
         pass
     try:
-        r = SESSION.get("https://api.alternative.me/fng/?limit=1", timeout=8)
+        r = SESSION.get("[https://api.alternative.me/fng/?limit=1](https://api.alternative.me/fng/?limit=1)", timeout=8)
         if r.ok:
             item = r.json()["data"][0]
             fng_val, fng_label = int(item.get("value", 50)), item.get("value_classification", "Neutral")
@@ -1146,13 +1249,18 @@ def call_gemini(state, prompt):
         try:
             GEMINI_CALL_COUNT += 1
             r = SESSION.post(
-                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                f"[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/){model}:generateContent",
                 headers=headers,
                 json=payload,
                 timeout=35
             )
             if r.ok:
-                return json.loads(r.json()["candidates"][0]["content"]["parts"][0]["text"])
+                raw_text = r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+                if raw_text.startswith("```"):
+                    raw_text = raw_text.strip("`")
+                    if raw_text.lower().startswith("json"):
+                        raw_text = raw_text[4:].strip()
+                return json.loads(raw_text)
             log.warning(f"فشل نموذج {model} (HTTP {r.status_code})")
         except Exception as e:
             log.warning(f"خطأ أثناء استدعاء {model} ({type(e).__name__})")
@@ -1180,8 +1288,8 @@ def select_signals_with_ai(state, regime, candidates):
     prompt = f"""
 أنت محلل فني ومالي تقرأ بيانات العملات التي اجتازت الفلترة الصارمة لنظام Sniper V14 Pro على Binance و Gate.io.
 المطلوب منك فقط اختيار أقوى العملات وتحديد مستويات الدخول والأهداف ووقف الخسارة بدقة:
-1. اجعل `entry_high` مساوياً للسعر الحالي `price`.
-2. اعتمد على `suggested_sl_atr` أو `ema50` لوضع وقف خسارة واقعي (`sl`).
+1. اجعل `entry_high` مساوياً للسعر الحالي `price`، واجعل `entry_low` منطقة شراء منطقية أقل من `entry_high` بنسبة 0.5% إلى 1.5% (لا تضع 0.0 أبداً).
+2. اعتمد على `suggested_sl_atr` أو `ema50` لوضع وقف خسارة واقعي (`sl`) بمسافة بين 1.5% و 7% أسفل الدخول.
 3. اجعل `tp2` واقعياً لا يتجاوز +15% من الدخول، واقبل قناعة 8/10 فأعلى بشرط ألا تقل نسبة العائد للمخاطرة عن {tuning['min_rr_ratio']}.
 4. تجنب أي استراتيجية أثبتت ضعفها في هذه الإحصائيات: {json.dumps(state.get('strategy_stats', {}), ensure_ascii=False)}
 
@@ -1239,7 +1347,10 @@ def main():
         if b in active_bases or b in blacklist or (now_ts - int(last_sig.get(b, 0))) < COOLDOWN_SECONDS:
             continue
         b_i, g_i = binance_active.get(b), gate_active.get(b)
-        ref = b_i or g_i
+        if b_i and g_i:
+            ref = b_i if b_i["vol_usd"] >= g_i["vol_usd"] else g_i
+        else:
+            ref = b_i or g_i
         chg = ref["chg_24h"]
         if -5.0 <= chg <= 25.0:
             tot_vol = (b_i["vol_usd"] if b_i else 0.0) + (g_i["vol_usd"] if g_i else 0.0)
@@ -1329,7 +1440,7 @@ def main():
 
     signals = select_signals_with_ai(state, regime, confirmed_candidates)
     min_conf = 8
-    max_picks = 2 if regime["defensive"] else 4
+    max_picks = MAX_NEW_PICKS_DEFENSIVE if regime["defensive"] else MAX_NEW_PICKS_NORMAL
     valid_signals, cand_map = [], {c["base"]: c for c in confirmed_candidates}
 
     cap = float(state.get("capital_usd", DEFAULT_CAPITAL_USD))
@@ -1351,21 +1462,29 @@ def main():
             if live_price <= 0 or abs(entry_high - live_price) / live_price > 0.02:
                 continue
 
+            if entry_low <= 0 or entry_low < entry_high * 0.96 or entry_low > entry_high:
+                entry_low = format_price_smart(entry_high * 0.992)
+
             max_tp2 = format_price_smart(entry_high * (1.0 + MAX_TP2_GAIN_PCT / 100.0))
             if tp2 > max_tp2:
                 tp2 = max_tp2
 
             risk = entry_high - sl
+            sl_pct = (risk / entry_high) * 100.0 if entry_high > 0 else 0.0
             reward = tp1 - entry_high
             rr_ratio = (reward / risk) if risk > 0 else 0.0
 
-            if entry_low <= entry_high and sl < entry_high < tp1 < tp2 and rr_ratio >= tuning["min_rr_ratio"]:
+            if (
+                MIN_SL_DIST_PCT <= sl_pct <= MAX_SL_DIST_PCT
+                and sl < entry_high < tp1 < tp2
+                and rr_ratio >= tuning["min_rr_ratio"]
+            ):
                 pos_usd, risk_usd = calculate_position_size(cap, risk_pct, entry_high, sl)
                 if current_exposure_usd + pos_usd > max_exposure_usd:
                     log.info(f"تخطي {base} لتجاوز سقف انكشاف المحفظة ({max_exposure_usd:,.0f}$).")
                     continue
                 current_exposure_usd += pos_usd
-                valid_signals.append((sig, c, pos_usd, risk_usd, tp2))
+                valid_signals.append((sig, c, pos_usd, risk_usd, entry_low, tp2))
                 if len(valid_signals) >= max_picks:
                     break
 
@@ -1379,10 +1498,9 @@ def main():
             f"💰 رأس المال: <b>{cap:,.0f}$</b> | المخاطرة: <b>{risk_pct}%</b>\n",
         ]
         now_str = datetime.now(CAIRO_TZ).strftime("%Y-%m-%d %H:%M")
-        for idx, (sig, c, pos_usd, risk_usd, tp2) in enumerate(valid_signals, 1):
+        for idx, (sig, c, pos_usd, risk_usd, entry_low, tp2) in enumerate(valid_signals, 1):
             base = c["base"]
             exch = c["primary_exchange"]
-            entry_low = float(sig["entry_low"])
             entry_high = float(sig["entry_high"])
             tp1 = float(sig["tp1"])
             sl = float(sig["sl"])
@@ -1458,3 +1576,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
