@@ -21,28 +21,36 @@ GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "").strip() or "gemini-3.1-flash-l
 GEMINI_FALLBACK_MODELS = ["gemini-3-flash-preview", "gemini-3.1-pro-preview", "gemini-2.5-flash"]
 IGNORED_MODELS = {"gemini-2.0-flash", "gemini-1.5-flash", "gemini-1.5-pro"}
 
-BINANCE_API = "[https://data-api.binance.vision](https://data-api.binance.vision)"
-BINANCE_FAPI = "[https://fapi.binance.com](https://fapi.binance.com)"
-GATE_API = "[https://api.gateio.ws/api/v4](https://api.gateio.ws/api/v4)"
+
+def clean_url(url):
+    for ch in ("\u200b", "\u200c", "\u200d", "\u200e", "\u200f", "\ufeff"):
+        url = url.replace(ch, "")
+    return url.strip()
+
+
+BINANCE_API = clean_url("https://data-api.binance.vision")
+BINANCE_FAPI = clean_url("https://fapi.binance.com")
+GATE_API = clean_url("https://api.gateio.ws/api/v4")
+FNG_API = clean_url("https://api.alternative.me/fng/?limit=1")
 
 DEFAULT_CAPITAL_USD = 5000.0
 RISK_PER_TRADE_PCT = 1.5
 MAX_POSITION_PCT = 25.0
-MAX_TOTAL_EXPOSURE_PCT = 85.0       # الحد الأقصى لإجمالي السيولة المحجوزة في جميع الصفقات المفتوحة
-MIN_VOLUME_USD = 350_000            # يشمل أكبر عدد من العملات النشطة في المنصتين (حتى 500 عملة)
-MAX_SCAN_COINS = 500                # الحد الأقصى للعملات المفحوصة في الدورة الواحدة
+MAX_TOTAL_EXPOSURE_PCT = 85.0
+MIN_VOLUME_USD = 350_000
+MAX_SCAN_COINS = 500
 MAX_SPREAD_PCT = 0.25
 MAX_FUNDING_RATE_PCT = 0.06
-MAX_TP2_GAIN_PCT = 18.0             # سقف واقعي للهدف الثاني
-MIN_SL_DIST_PCT = 1.2               # الحد الأدنى لمسافة وقف الخسارة لمنع تضخم حجم المركز
-MAX_SL_DIST_PCT = 8.0               # الحد الأقصى لمسافة وقف الخسارة لحماية العائد للمخاطرة
+MAX_TP2_GAIN_PCT = 18.0
+MIN_SL_DIST_PCT = 1.2
+MAX_SL_DIST_PCT = 8.0
 MAX_ACTIVE_TRADES = 15
-MAX_NEW_PICKS_NORMAL = 3            # الحد الأقصى للصفقات الجديدة في الدورة الواحدة (حماية الارتباط)
-MAX_NEW_PICKS_DEFENSIVE = 2         # الحد الأقصى للصفقات الجديدة في الوضع الدفاعي
+MAX_NEW_PICKS_NORMAL = 3
+MAX_NEW_PICKS_DEFENSIVE = 2
 COOLDOWN_SECONDS = 4 * 3600
 LOSS_BLACKLIST_SECONDS = 24 * 3600
-STALE_TRADE_SECONDS = 72 * 3600     # إغلاق الصفقة الراكدة تلقائياً بعد 72 ساعة لتحرير السيولة
-TUNING_COOLDOWN_SECONDS = 12 * 3600 # فترة تهدئة 12 ساعة بين كل تعديل ذاتي وآخر لمنع الضوضاء
+STALE_TRADE_SECONDS = 72 * 3600
+TUNING_COOLDOWN_SECONDS = 12 * 3600
 
 DEFAULT_TUNING = {
     "min_whale_buy_normal": 58.0,
@@ -66,8 +74,10 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(
 log = logging.getLogger("SniperV14Pro")
 
 SESSION = requests.Session()
+SESSION.trust_env = False  # تجاهل أي متغيرات بروكسي خارجية تسبب خطأ InvalidSchema
 SESSION.mount("https://", HTTPAdapter(pool_connections=50, pool_maxsize=50, max_retries=2))
-SESSION.headers.update({"User-Agent": "SniperProMaxV14Pro/9.1"})
+SESSION.mount("http://", HTTPAdapter(pool_connections=10, pool_maxsize=10, max_retries=2))
+SESSION.headers.update({"User-Agent": "SniperProMaxV14Pro/9.2"})
 GEMINI_CALL_COUNT = 0
 
 
@@ -126,23 +136,21 @@ def load_state():
                     else:
                         base[k] = v
         except Exception as e:
-            log.warning(f"تعذر قراءة الذاكرة ({type(e).__name__})")
+            log.warning(f"تعذر قراءة الذاكرة ({type(e).__name__}: {e})")
     return base
 
 
 def save_state(state):
-    """حفظ ذري (Atomic Write) يمنع تلف state.json عند انقطاع الاتصال أو إيقاف العملية."""
     tmp_file = f"{STATE_FILE}.tmp"
     try:
         with open(tmp_file, "w", encoding="utf-8") as f:
             json.dump(state, f, ensure_ascii=False, indent=2)
         os.replace(tmp_file, STATE_FILE)
     except Exception as e:
-        log.error(f"فشل حفظ الذاكرة ({type(e).__name__})")
+        log.error(f"فشل حفظ الذاكرة ({type(e).__name__}: {e})")
 
 
 def append_csv_history(row_dict):
-    """تسجيل الإشارات والنتائج في ملف CSV للمراجعة والباكتيست."""
     fieldnames = [
         "timestamp", "event", "base", "exchange", "strategy", "confidence",
         "tech_score", "adx", "mfi", "rsi", "taker_buy_pct",
@@ -156,11 +164,10 @@ def append_csv_history(row_dict):
                 writer.writeheader()
             writer.writerow({k: row_dict.get(k, "") for k in fieldnames})
     except Exception as e:
-        log.warning(f"تعذر التدوين في CSV ({type(e).__name__})")
+        log.warning(f"تعذر التدوين في CSV ({type(e).__name__}: {e})")
 
 
 def build_stats_report(state):
-    """تجميع إحصائيات الأداء الشاملة من CSV (إن وُجد) ومن الذاكرة الداخلية."""
     closed_rows = []
     if os.path.exists(HISTORY_CSV_FILE):
         try:
@@ -251,7 +258,7 @@ def build_stats_report(state):
 def send_telegram(text):
     if not TELEGRAM_TOKEN or not CHAT_ID:
         return False
-    url = f"[https://api.telegram.org/bot](https://api.telegram.org/bot){TELEGRAM_TOKEN}/sendMessage"
+    url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
     chunks = []
     current = ""
     for block in text.split("\n\n"):
@@ -281,17 +288,12 @@ def send_telegram(text):
                 log.warning(f"فشل إرسال تليجرام (HTTP {r.status_code})")
                 ok = False
         except Exception as e:
-            log.warning(f"خطأ اتصال بتليجرام ({type(e).__name__})")
+            log.warning(f"خطأ اتصال بتليجرام ({type(e).__name__}: {e})")
             ok = False
     return ok
 
 
 def evolve_bot_mathematically(state, allow_loosen=True):
-    """
-    محرك التعلّم الذاتي الرياضي داخل البوت:
-    - لا يخفف الفلاتر وقت السوق الهابط أو الإيقاف المؤقت.
-    - لا يعدّل المعايير إلا بعد عينة إحصائية حقيقية (≥ 8 صفقات) وبفترة تهدئة 12 ساعة.
-    """
     tuning = state.setdefault("tuning", dict(DEFAULT_TUNING))
     decisions = state.get("past_decisions", [])
     unevaluated = [d for d in decisions if not d.get("evaluated")]
@@ -395,7 +397,7 @@ def process_telegram_commands(state, binance_all=None, gate_all=None):
     offset = int(state.get("last_update_id", 0)) + 1
     try:
         r = SESSION.get(
-            f"[https://api.telegram.org/bot](https://api.telegram.org/bot){TELEGRAM_TOKEN}/getUpdates",
+            f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/getUpdates",
             params={"offset": offset, "timeout": 1},
             timeout=6
         )
@@ -555,7 +557,7 @@ def get_market_regime():
     except Exception:
         pass
     try:
-        r = SESSION.get("[https://api.alternative.me/fng/?limit=1](https://api.alternative.me/fng/?limit=1)", timeout=8)
+        r = SESSION.get(FNG_API, timeout=8)
         if r.ok:
             item = r.json()["data"][0]
             fng_val, fng_label = int(item.get("value", 50)), item.get("value_classification", "Neutral")
@@ -598,7 +600,7 @@ def fetch_all_tickers():
                             "vol_usd": vol
                         }
     except Exception as e:
-        log.warning(f"تعذر جلب Binance ({type(e).__name__})")
+        log.warning(f"تعذر جلب Binance ({type(e).__name__}: {e})")
 
     try:
         r = SESSION.get(f"{GATE_API}/spot/tickers", timeout=15)
@@ -616,13 +618,12 @@ def fetch_all_tickers():
                             "vol_usd": vol
                         }
     except Exception as e:
-        log.warning(f"تعذر جلب Gate.io ({type(e).__name__})")
+        log.warning(f"تعذر جلب Gate.io ({type(e).__name__}: {e})")
 
     return binance_all, gate_all
 
 
 def fetch_funding_rates_map():
-    """جلب معدل التمويل من عقود Binance الآجلة مع دعم الرموز المضاعفة مثل 1000PEPE."""
     funding_map = {}
     try:
         r = SESSION.get(f"{BINANCE_FAPI}/fapi/v1/premiumIndex", timeout=10)
@@ -636,7 +637,7 @@ def fetch_funding_rates_map():
                     if base.startswith("1000") and len(base) > 4:
                         funding_map[base[4:]] = rate_pct
     except Exception as e:
-        log.warning(f"تعذر جلب معدل التمويل ({type(e).__name__})")
+        log.warning(f"تعذر جلب معدل التمويل ({type(e).__name__}: {e})")
     return funding_map
 
 
@@ -1249,7 +1250,7 @@ def call_gemini(state, prompt):
         try:
             GEMINI_CALL_COUNT += 1
             r = SESSION.post(
-                f"[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/){model}:generateContent",
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                 headers=headers,
                 json=payload,
                 timeout=35
@@ -1263,7 +1264,7 @@ def call_gemini(state, prompt):
                 return json.loads(raw_text)
             log.warning(f"فشل نموذج {model} (HTTP {r.status_code})")
         except Exception as e:
-            log.warning(f"خطأ أثناء استدعاء {model} ({type(e).__name__})")
+            log.warning(f"خطأ أثناء استدعاء {model} ({type(e).__name__}: {e})")
 
     now_ts = int(time.time())
     if now_ts - int(state.get("last_gemini_alert_ts", 0)) >= 6 * 3600:
@@ -1279,7 +1280,6 @@ def calculate_position_size(capital_usd, risk_pct, entry, sl):
 
 
 def select_signals_with_ai(state, regime, candidates):
-    """دور Gemini يقتصر على قراءة المؤشرات واقتراح نقاط الدخول والأهداف فقط دون تعديل قواعد البوت."""
     if not candidates:
         return []
     tuning = state.get("tuning", DEFAULT_TUNING)
@@ -1576,4 +1576,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
