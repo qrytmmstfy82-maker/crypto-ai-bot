@@ -6,17 +6,17 @@
   "last_update_id": 508938811,
   "last_daily_report_date": "2026-11-21",
   "last_gemini_alert_ts": 0,
-  "last_signal_created_ts": 1795230014,
+  "last_signal_created_ts": 1795303819,
   "last_tuning_ts": 0,
   "last_signal_time": {},
   "loss_blacklist": {},
   "tuning": {
-    "min_whale_buy_normal": 60.0,
-    "min_whale_buy_defensive": 64.0,
+    "min_whale_buy_normal": 55.0,
+    "min_whale_buy_defensive": 62.0,
     "max_rsi": 68.0,
     "min_rr_ratio": 1.7,
-    "min_tech_score": 65,
-    "min_adx": 22.0,
+    "min_tech_score": 64,
+    "min_adx": 21.5,
     "min_mfi": 50.0
   },
   "strategy_stats": {},
@@ -31,7 +31,8 @@
     }
   },
   "learning_log": [
-    "بدء محرك التعلّم الذاتي الرياضي V13: البوت يراقب بصمة المؤشرات عند الدخول ويعدّل العتبات تلقائياً."
+    "بدء محرك التعلّم الذاتي الرياضي V13: البوت يراقب بصمة المؤشرات عند الدخول ويعدّل العتبات تلقائياً.",
+    "تخفيف تدريجي تلقائي (هدوء السوق 6س): الحيتان 56.0%→55.0% | التقييم 65→64"
   ],
   "past_decisions": [],
   "active_trades": [],
