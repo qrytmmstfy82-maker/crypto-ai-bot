@@ -5,6 +5,7 @@
   "risk_pct": 1.5,
   "last_update_id": 508938809,
   "last_daily_report_date": "",
+  "last_gemini_alert_ts": 0,
   "last_signal_time": {},
   "loss_blacklist": {},
   "pending_scan": [],
