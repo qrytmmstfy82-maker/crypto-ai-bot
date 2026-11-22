@@ -7,11 +7,12 @@
   "last_update_id": 508938812,
   "last_daily_report_date": "2026-11-21",
   "last_gemini_alert_ts": 0,
-  "last_signal_created_ts": 1795330818,
+  "last_signal_created_ts": 1795332616,
   "last_tuning_ts": 0,
   "last_signal_time": {
     "LEVER": 1795330818,
-    "COMBO": 1795330818
+    "COMBO": 1795330818,
+    "SSV": 1795332616
   },
   "loss_blacklist": {},
   "tuning": {
@@ -64,7 +65,8 @@
       "tp2_hit": false,
       "whale_warned": false,
       "opened_ts": 1795330818,
-      "opened_at": "2026-11-22 09:00"
+      "opened_at": "2026-11-22 09:00",
+      "missing_ticks": 0
     },
     {
       "base": "COMBO",
@@ -87,7 +89,31 @@
       "tp2_hit": false,
       "whale_warned": false,
       "opened_ts": 1795330818,
-      "opened_at": "2026-11-22 09:00"
+      "opened_at": "2026-11-22 09:00",
+      "missing_ticks": 0
+    },
+    {
+      "base": "SSV",
+      "exchange": "Binance",
+      "strategy": "DIP_HUNTER: Dual-Engine Adaptive Setup",
+      "entry": 1.515,
+      "highest_price": 1.515,
+      "tp1": 1.5852,
+      "tp2": 1.6168,
+      "sl": 1.463,
+      "sl_initial": 1.463,
+      "atr_val": 0.01821429,
+      "pos_usd": 1000.0,
+      "entry_adx": 24.0,
+      "entry_mfi": 28.8,
+      "entry_rsi": 30.6,
+      "entry_whale": 77.4,
+      "entry_score": 77,
+      "tp1_hit": false,
+      "tp2_hit": false,
+      "whale_warned": false,
+      "opened_ts": 1795332616,
+      "opened_at": "2026-11-22 09:30"
     }
   ],
   "pending_scan": [],
