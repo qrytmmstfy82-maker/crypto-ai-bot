@@ -29,13 +29,13 @@
   },
   "strategy_stats": {
     "DIP_HUNTER: Dual-Engine Adaptive Setup": {
-      "wins": 1,
+      "wins": 2,
       "losses": 0
     }
   },
   "exchange_stats": {
     "Binance": {
-      "wins": 1,
+      "wins": 2,
       "losses": 0
     },
     "Gate.io": {
@@ -88,34 +88,22 @@
       "entry_score": 77,
       "closed_at": "2026-11-22 22:30",
       "evaluated": true
-    }
-  ],
-  "active_trades": [
+    },
     {
       "base": "ACE",
       "exchange": "Binance",
       "strategy": "DIP_HUNTER: Dual-Engine Adaptive Setup",
-      "entry": 0.068,
-      "highest_price": 0.0742,
-      "tp1": 0.07112,
-      "tp2": 0.0745,
-      "sl": 0.06939,
-      "sl_initial": 0.06569,
-      "atr_val": 0.00343571,
-      "pos_usd": 1000.0,
-      "entry_adx": 24.0,
-      "entry_mfi": 1.0,
+      "tp1_hit": true,
+      "outcome": "WIN_PROTECTED",
+      "pnl_pct": 0.44,
       "entry_rsi": 12.8,
       "entry_whale": 52.9,
       "entry_score": 94,
-      "tp1_hit": true,
-      "tp2_hit": false,
-      "whale_warned": false,
-      "opened_ts": 1795374023,
-      "opened_at": "2026-11-22 21:00",
-      "missing_ticks": 0
+      "closed_at": "2026-11-23 01:00",
+      "evaluated": true
     }
   ],
+  "active_trades": [],
   "pending_scan": [],
   "self_rules": [
     "اشترط توافق ADX > 22 مع MFI > 50 واتجاه 1H+4H وسيولة حيتان حقيقية، وتجنب قمم البولينجر ونزيف البيتكوين."
