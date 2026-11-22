@@ -37,9 +37,9 @@ DEFAULT_CAPITAL_USD = 5000.0
 RISK_PER_TRADE_PCT = 1.0
 MAX_POSITION_PCT = 20.0
 MAX_TOTAL_EXPOSURE_PCT = 65.0
-MIN_VOLUME_USD = 850_000
+MIN_VOLUME_USD = 250_000          # تغطية شاملة تشمل حتى 450 عملة نشطة في السوق
 MAX_SCAN_COINS = 450
-MAX_SPREAD_PCT = 0.22
+MAX_SPREAD_PCT = 0.25
 MAX_FUNDING_RATE_PCT = 0.06
 MAX_TP2_GAIN_PCT = 13.0
 MIN_SL_DIST_PCT = 2.2
@@ -79,7 +79,7 @@ SESSION = requests.Session()
 SESSION.trust_env = False
 SESSION.mount("https://", HTTPAdapter(pool_connections=50, pool_maxsize=50, max_retries=2))
 SESSION.mount("http://", HTTPAdapter(pool_connections=10, pool_maxsize=10, max_retries=2))
-SESSION.headers.update({"User-Agent": "SniperV19DualEngine/1.0"})
+SESSION.headers.update({"User-Agent": "SniperV19DualEngine/1.1"})
 GEMINI_CALL_COUNT = 0
 
 
@@ -113,7 +113,7 @@ def default_state():
         "strategy_stats": {},
         "exchange_stats": {"Binance": {"wins": 0, "losses": 0}, "Gate.io": {"wins": 0, "losses": 0}},
         "learning_log": [
-            "ترقية النظام إلى Sniper V19 Dual-Engine: تبديل تلقائي بين صيد القيعان في السوق الهابط واقتناص الزخم في السوق الصاعد."
+            "ترقية النظام إلى Sniper V19.1 Dual-Engine: مسح موسّع لـ 450 عملة مع تبديل تلقائي بين صيد القيعان والزخم."
         ],
         "past_decisions": [],
         "active_trades": [],
@@ -206,7 +206,7 @@ def build_stats_report(state):
 
     if not closed_rows:
         return (
-            "📊 <b>إحصائيات الأداء (Sniper V19 Dual-Engine)</b>\n\n"
+            "📊 <b>إحصائيات الأداء (Sniper V19.1 Dual-Engine)</b>\n\n"
             "لا توجد صفقات مغلقة مسجّلة حتى الآن.\n"
             f"• الصفقات المفتوحة حالياً: <b>{len(state.get('active_trades', []))}</b>"
         )
@@ -254,7 +254,7 @@ def build_stats_report(state):
         st_lines.append(f"• <b>{html.escape(st)}:</b> {d['w']}W/{d['l']}L ({wr_st:.0f}%) | <b>{d['pnl']:+.2f}%</b>")
 
     return (
-        f"📊 <b>التقرير الإحصائي الشامل — Sniper V19 Dual-Engine</b>\n\n"
+        f"📊 <b>التقرير الإحصائي الشامل — Sniper V19.1 Dual-Engine</b>\n\n"
         f"• إجمالي الصفقات المغلقة: <b>{total}</b> (ربح: <b>{len(wins)}</b> ✅ | خسارة: <b>{len(losses)}</b> 🛑 | تعادل: <b>{evens}</b>)\n"
         f"• نسبة النجاح الصافية: <b>{win_rate:.1f}%</b>\n"
         f"• صافي الحركة السعرية التراكمي: <b>{net_pnl:+.2f}%</b>\n"
@@ -402,10 +402,10 @@ def process_telegram_commands(state, binance_all=None, gate_all=None):
             send_telegram("⏸️ <b>تم إيقاف الإشارات الجديدة مؤقتاً.</b>\nسيستمر البوت في مراقبة الصفقات المفتوحة وتأمين الأرباح. أرسل /resume للاستئناف.")
         elif cmd == "/resume":
             state["paused"] = False
-            send_telegram("▶️ <b>تم استئناف عمل القناص الهجين V19 Dual-Engine بالكامل.</b>")
+            send_telegram("▶️ <b>تم استئناف عمل القناص الهجين V19.1 بالكامل.</b>")
         elif cmd == "/scan":
             state["force_scan_report"] = True
-            send_telegram("🔎 <b>تم استلام طلب الفحص الفوري!</b>\nسيتم فحص السوق بالمحرك النشط وإرسال أقوى 3 فرص الآن.")
+            send_telegram("🔎 <b>تم استلام طلب الفحص الفوري!</b>\nسيتم فحص 450 عملة بالمحرك النشط وإرسال أقوى 3 فرص الآن.")
         elif cmd == "/stats":
             send_telegram(build_stats_report(state))
         elif cmd == "/trades":
@@ -483,8 +483,8 @@ def process_telegram_commands(state, binance_all=None, gate_all=None):
             total_alloc = sum(float(tr.get("pos_usd", 0)) for tr in active)
             learn_txt = "\n".join([f"• {html.escape(r)}" for r in state.get("learning_log", [])[-3:]]) or "لم يبدأ التعديل بعد."
             send_telegram(
-                f"⚡ <b>حالة القناص الهجين — Sniper V19 Dual-Engine</b>\n"
-                f"• الحالة: {'⏸️ متوقف مؤقتاً' if state.get('paused') else '🟢 نشط (تبديل تلقائي بين القيعان والزخم)'}\n"
+                f"⚡ <b>حالة القناص الهجين — Sniper V19.1 Dual-Engine</b>\n"
+                f"• الحالة: {'⏸️ متوقف مؤقتاً' if state.get('paused') else '🟢 نشط (مسح 450 عملة + تبديل تلقائي)'}\n"
                 f"• رأس المال: <b>{state.get('capital_usd', DEFAULT_CAPITAL_USD):,.0f}$</b> | المخاطرة: <b>{state.get('risk_pct', RISK_PER_TRADE_PCT)}%</b>\n"
                 f"• الصفقات المفتوحة: <b>{len(active)}</b> (سيولة محجوزة: <b>{total_alloc:,.0f}$</b>)\n"
                 f"⚙️ <b>المعايير الحالية للمحركين:</b>\n"
@@ -495,7 +495,7 @@ def process_telegram_commands(state, binance_all=None, gate_all=None):
             )
         elif cmd == "/help":
             send_telegram(
-                "🤖 <b>أوامر التحكم في القناص الهجين V19:</b>\n\n"
+                "🤖 <b>أوامر التحكم في القناص الهجين V19.1:</b>\n\n"
                 "• <code>/status</code> — حالة البوت ومعايير المحركين\n"
                 "• <code>/trades</code> — عرض الصفقات المفتوحة وأرباحها الحية\n"
                 "• <code>/stats</code> — إحصائيات النجاح لكل منصة واستراتيجية\n"
@@ -551,9 +551,6 @@ def get_market_regime():
     except Exception:
         pass
 
-    # قرار اختيار المحرك تلقائياً:
-    # إذا كان البيتكوين فوق EMA50 على 4H ولم يهبط اليوم بأكثر من 1.5% -> محرك الزخم الصاعد (MOMENTUM)
-    # غير ذلك (سوق هابط أو عرضي أو خوف شديد) -> محرك اصطياد القيعان (DIP_HUNTER)
     is_bull_trend = btc_4h_bullish and (btc_24h > -1.5) and (btc_1h > -0.5) and (fng_val >= 28)
     engine_mode = "MOMENTUM" if is_bull_trend else "DIP_HUNTER"
 
@@ -713,7 +710,6 @@ def calc_mfi(highs, lows, closes, quote_vols, period=14):
     return round(100.0 - (100.0 / (1.0 + mfr)), 1)
 
 
-# --- المحرك 1: صيد القيعان والارتدادات (DIP_HUNTER) ---
 def calc_dip_indicators(opens, closes, highs, lows, vols, tuning):
     if len(closes) < 55:
         return None
@@ -792,7 +788,6 @@ def calc_dip_indicators(opens, closes, highs, lows, vols, tuning):
     }
 
 
-# --- المحرك 2: اقتناص الاختراقات والزخم مع منع القمم (MOMENTUM) ---
 def calc_momentum_indicators(closes, highs, lows, vols, btc_chg_24h, coin_chg_24h, tuning):
     if len(closes) < 55:
         return None
@@ -801,7 +796,6 @@ def calc_momentum_indicators(closes, highs, lows, vols, btc_chg_24h, coin_chg_24
     if last_close <= 0:
         return None
 
-    # منع الدخول في القمة: يجب أن يكون السعر متراجعاً عن أعلى قمة 12 ساعة بـ 1.2% إلى 8.5%
     recent_peak_12h = max(highs[-12:])
     pullback_pct = ((recent_peak_12h - last_close) / recent_peak_12h) * 100.0
     if pullback_pct < 1.2 or pullback_pct > 8.5:
@@ -1178,7 +1172,6 @@ def monitor_active_trades(state, binance_all, gate_all):
             record_trade_outcome(state, tr, outcome, pnl_pct)
             continue
 
-        # تجاوز TP2: تفعيل ركوب الموجة المفتوحة بلا سقف إغلاق ثابت
         if cur >= tp2 and not tr.get("tp2_hit"):
             tr["tp2_hit"] = True
             tr["tp1_hit"] = True
@@ -1310,7 +1303,7 @@ def send_daily_scorecard_if_due(state):
     wins = sum(1 for d in todays if float(d.get("pnl_pct", 0)) > 0.0)
     net_pnl = sum(float(d.get("pnl_pct", 0)) for d in todays)
     send_telegram(
-        f"📊 <b>التقرير اليومي للقناص الهجين V19 ({today_str})</b>\n\n"
+        f"📊 <b>التقرير اليومي للقناص الهجين V19.1 ({today_str})</b>\n\n"
         f"• الصفقات المغلقة اليوم: <b>{len(todays)}</b>\n"
         f"• صفقات رابحة: <b>{wins}</b> ✅ | خاسرة/تعادل: <b>{len(todays) - wins}</b> 🛑\n"
         f"• نسبة النجاح: <b>{(wins / len(todays)) * 100.0:.0f}%</b>\n"
@@ -1375,7 +1368,7 @@ def select_signals_dual_ai(state, regime, candidates):
     )
 
     prompt = f"""
-أنت مدير مخاطر ومحلل فني محترف لنظام Sniper V19 Dual-Engine على Binance و Gate.io.
+أنت مدير مخاطر ومحلل فني محترف لنظام Sniper V19.1 Dual-Engine على Binance و Gate.io.
 المحرك النشط حالياً: {engine_desc}.
 1. اجعل `entry_high` مساوياً للسعر الحالي `price`، واجعل `entry_low` منطقة شراء منطقية أقل من `entry_high` بنسبة 0.8% إلى 1.8%.
 2. اعتمد على `suggested_sl` لوضع وقف خسارة (`sl`) بمسافة بين 2.2% و 6.5% أسفل الدخول.
@@ -1404,7 +1397,7 @@ def main():
     regime = get_market_regime()
     engine_mode = regime["engine_mode"]
 
-    log.info(f"تشغيل القناص الهجين V19 | المحرك النشط تلقائياً: {engine_mode}")
+    log.info(f"تشغيل القناص الهجين V19.1 | المحرك النشط تلقائياً: {engine_mode}")
     binance_all, gate_all = fetch_all_tickers()
     process_telegram_commands(state, binance_all, gate_all)
 
@@ -1421,7 +1414,7 @@ def main():
     gate_active = {k: v for k, v in gate_all.items() if v["vol_usd"] >= MIN_VOLUME_USD}
 
     log.info(f"BTC: {regime['btc_price']:,.0f}$ (24س: {regime['btc_24h']:+.2f}% | 1س: {regime['btc_1h']:+.2f}% | 4H صاعد: {regime['btc_4h_bullish']}) | الخوف والطمع: {regime['fng_val']} | المحرك: {engine_mode}")
-    log.info(f"العملات النشطة (سيولة ≥ 850K$) — Binance: {len(binance_active)} | Gate.io: {len(gate_active)}")
+    log.info(f"العملات النشطة (سيولة ≥ 250K$) — Binance: {len(binance_active)} | Gate.io: {len(gate_active)}")
 
     if not can_trade and not state.get("force_scan_report"):
         save_state(state)
@@ -1431,7 +1424,7 @@ def main():
     active_bases = {t["base"] for t in state.get("active_trades", [])}
     blacklist, last_sig = state.get("loss_blacklist", {}), state.get("last_signal_time", {})
 
-    # اختيار نطاق العملات حسب المحرك النشط تلقائياً
+    # نطاق موسّع ليشمل حتى 450 عملة مرتبة حسب السيولة
     eligible = []
     for b in all_bases:
         if b in active_bases or b in blacklist or (now_ts - int(last_sig.get(b, 0))) < COOLDOWN_SECONDS:
@@ -1440,9 +1433,9 @@ def main():
         ref = (b_i if b_i["vol_usd"] >= g_i["vol_usd"] else g_i) if (b_i and g_i) else (b_i or g_i)
         chg = ref["chg_24h"]
         if engine_mode == "DIP_HUNTER":
-            in_range = (-25.0 <= chg <= -2.0)
+            in_range = (-30.0 <= chg <= 2.5)
         else:
-            in_range = (-1.5 <= chg <= 18.0)
+            in_range = (-2.5 <= chg <= 22.0)
         if in_range:
             tot_vol = (b_i["vol_usd"] if b_i else 0.0) + (g_i["vol_usd"] if g_i else 0.0)
             eligible.append((b, tot_vol))
@@ -1457,7 +1450,7 @@ def main():
     funding_map = fetch_funding_rates_map()
 
     stage1_passed = []
-    with ThreadPoolExecutor(max_workers=20) as ex:
+    with ThreadPoolExecutor(max_workers=25) as ex:
         for res in ex.map(
             lambda b: analyze_stage1_dual(b, binance_active.get(b), gate_active.get(b), regime["btc_24h"], engine_mode, tuning),
             scan_batch
@@ -1475,7 +1468,7 @@ def main():
     all_analyzed = []
     candidates = []
     with ThreadPoolExecutor(max_workers=15) as ex:
-        for res in ex.map(enrich_whales_stage2, stage1_passed[:40]):
+        for res in ex.map(enrich_whales_stage2, stage1_passed[:45]):
             all_analyzed.append(res)
             flow_ok = (
                 (res["taker_buy_pct"] >= req_whale and res["net_delta_usd"] > 0)
@@ -1496,7 +1489,7 @@ def main():
             confirmed_candidates.append(c)
 
     log.info(
-        f"قمع الفلترة V19 ({engine_mode}): مسح {len(scan_batch)} -> فني 1H: {len(stage1_passed)} -> "
+        f"قمع الفلترة V19.1 ({engine_mode}): مسح {len(scan_batch)} -> فني 1H: {len(stage1_passed)} -> "
         f"حيتان (≥{req_whale:.1f}%): {len(candidates)} -> تأكيد 4H: {len(confirmed_candidates)}"
     )
 
@@ -1606,7 +1599,7 @@ def main():
         state["last_signal_created_ts"] = now_ts
         mode_txt = "🧲 محرك صيد القيعان (سوق هابط/عرضي)" if engine_mode == "DIP_HUNTER" else "🚀 محرك الزخم والاختراقات (ترند صاعد)"
         lines = [
-            f"🎯 <b>رادار القناص الهجين V19 (Binance + Gate.io) — أقوى ({len(valid_signals)}) فرص</b>",
+            f"🎯 <b>رادار القناص الهجين V19.1 (Binance + Gate.io) — أقوى ({len(valid_signals)}) فرص</b>",
             f"⚙️ المحرك النشط تلقائياً: <b>{mode_txt}</b> | الخوف والطمع: <b>{regime['fng_val']}</b>",
             f"₿ البيتكوين: <b>{regime['btc_price']:,.0f}$</b> (24س: {regime['btc_24h']:+.2f}% | 1س: {regime['btc_1h']:+.2f}%)",
             f"💰 رأس المال: <b>{cap:,.0f}$</b> | المخاطرة: <b>{risk_pct}%</b>\n",
@@ -1681,9 +1674,10 @@ def main():
             })
         send_telegram("\n".join(lines))
 
-    log.info(f"انتهت الدورة V19 ({engine_mode}) | طلبات Gemini: {GEMINI_CALL_COUNT} | إشارات مرسلة: {len(valid_signals)} | الوقت: {round(time.time() - start_t, 1)}ث")
+    log.info(f"انتهت الدورة V19.1 ({engine_mode}) | طلبات Gemini: {GEMINI_CALL_COUNT} | إشارات مرسلة: {len(valid_signals)} | الوقت: {round(time.time() - start_t, 1)}ث")
     save_state(state)
 
 
 if __name__ == "__main__":
     main()
+
