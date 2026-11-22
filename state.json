@@ -67,7 +67,7 @@
       "whale_warned": false,
       "opened_ts": 1795330818,
       "opened_at": "2026-11-22 09:00",
-      "missing_ticks": 0
+      "missing_ticks": 1
     },
     {
       "base": "COMBO",
@@ -91,7 +91,7 @@
       "whale_warned": false,
       "opened_ts": 1795330818,
       "opened_at": "2026-11-22 09:00",
-      "missing_ticks": 0
+      "missing_ticks": 1
     },
     {
       "base": "SSV",
