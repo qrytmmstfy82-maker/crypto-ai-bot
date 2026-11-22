@@ -4,7 +4,7 @@
   "force_scan_report": false,
   "capital_usd": 5000.0,
   "risk_pct": 1.5,
-  "last_update_id": 508938814,
+  "last_update_id": 508938815,
   "last_daily_report_date": "2026-11-21",
   "last_gemini_alert_ts": 0,
   "last_signal_created_ts": 1795374023,
@@ -62,33 +62,22 @@
       "entry_score": 88,
       "closed_at": "2026-11-22 21:00",
       "evaluated": true
-    }
-  ],
-  "active_trades": [
+    },
     {
       "base": "COMBO",
       "exchange": "Binance",
       "strategy": "DIP_HUNTER: Dual-Engine Adaptive Setup",
-      "entry": 0.0276,
-      "highest_price": 0.0276,
-      "tp1": 0.02898,
-      "tp2": 0.03036,
-      "sl": 0.02667,
-      "sl_initial": 0.02667,
-      "atr_val": 0.00697143,
-      "pos_usd": 1000.0,
-      "entry_adx": 24.0,
-      "entry_mfi": 16.6,
+      "tp1_hit": false,
+      "outcome": "MANUAL_CLOSE",
+      "pnl_pct": 0.0,
       "entry_rsi": 17.7,
       "entry_whale": 71.2,
       "entry_score": 85,
-      "tp1_hit": false,
-      "tp2_hit": false,
-      "whale_warned": false,
-      "opened_ts": 1795330818,
-      "opened_at": "2026-11-22 09:00",
-      "missing_ticks": 6
-    },
+      "closed_at": "2026-11-22 21:30",
+      "evaluated": true
+    }
+  ],
+  "active_trades": [
     {
       "base": "SSV",
       "exchange": "Binance",
@@ -118,10 +107,10 @@
       "exchange": "Binance",
       "strategy": "DIP_HUNTER: Dual-Engine Adaptive Setup",
       "entry": 0.068,
-      "highest_price": 0.068,
+      "highest_price": 0.0719,
       "tp1": 0.07112,
       "tp2": 0.0745,
-      "sl": 0.06569,
+      "sl": 0.0682,
       "sl_initial": 0.06569,
       "atr_val": 0.00343571,
       "pos_usd": 1000.0,
@@ -130,11 +119,12 @@
       "entry_rsi": 12.8,
       "entry_whale": 52.9,
       "entry_score": 94,
-      "tp1_hit": false,
+      "tp1_hit": true,
       "tp2_hit": false,
       "whale_warned": false,
       "opened_ts": 1795374023,
-      "opened_at": "2026-11-22 21:00"
+      "opened_at": "2026-11-22 21:00",
+      "missing_ticks": 0
     }
   ],
   "pending_scan": [],
