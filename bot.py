@@ -56,7 +56,7 @@ DEFAULT_TUNING = {
     "min_whale_buy_normal": 55.0,
     "min_whale_buy_defensive": 61.0,
     "max_rsi": 68.0,
-    "min_rr_ratio": 1.65,
+    "min_rr_ratio": 1.60,
     "min_tech_score": 62,
     "min_adx": 20.5,
     "min_mfi": 50.0,
@@ -77,7 +77,7 @@ SESSION = requests.Session()
 SESSION.trust_env = False
 SESSION.mount("https://", HTTPAdapter(pool_connections=50, pool_maxsize=50, max_retries=2))
 SESSION.mount("http://", HTTPAdapter(pool_connections=10, pool_maxsize=10, max_retries=2))
-SESSION.headers.update({"User-Agent": "SniperProMaxV14Pro/9.5"})
+SESSION.headers.update({"User-Agent": "SniperProMaxV14Pro/9.6"})
 GEMINI_CALL_COUNT = 0
 
 
@@ -110,7 +110,7 @@ def default_state():
         "strategy_stats": {},
         "exchange_stats": {"Binance": {"wins": 0, "losses": 0}, "Gate.io": {"wins": 0, "losses": 0}},
         "learning_log": [
-            "بدء محرك التعلّم الذاتي V14 Pro: دعم كشف التجميع المقسّم (TWAP 45ث) وعتبات مرنة."
+            "بدء محرك التعلّم الذاتي V14 Pro: رصد التجميع المقسّم عبر نوافذ 60 ثانية ومعايرة R:R تلقائياً."
         ],
         "past_decisions": [],
         "active_trades": [],
@@ -138,6 +138,9 @@ def load_state():
                         )
                         base["tuning"]["min_adx"] = max(
                             20.0, min(float(base["tuning"].get("min_adx", 20.5)), 25.0)
+                        )
+                        base["tuning"]["min_rr_ratio"] = max(
+                            1.45, min(float(base["tuning"].get("min_rr_ratio", 1.60)), 1.75)
                         )
                     else:
                         base[k] = v
@@ -374,7 +377,7 @@ def evolve_bot_mathematically(state, allow_loosen=True):
             changes.append(f"التقييم {tuning['min_tech_score']}→{new_score}")
             tuning["min_tech_score"] = new_score
 
-        new_rr = round(min(2.2, tuning["min_rr_ratio"] + 0.1), 2)
+        new_rr = round(min(1.85, tuning["min_rr_ratio"] + 0.1), 2)
         if new_rr != tuning["min_rr_ratio"]:
             changes.append(f"R:R {tuning['min_rr_ratio']}→{new_rr}")
             tuning["min_rr_ratio"] = new_rr
@@ -743,7 +746,7 @@ def calc_full_indicators(closes, highs, lows, vols, btc_chg_24h=0.0, coin_chg_24
     avg_vol_20 = sum(vols[-21:-1]) / 20.0 if len(vols) >= 21 else (sum(vols) / len(vols))
     vol_spike_ratio = round(vols[-1] / avg_vol_20, 2) if avg_vol_20 > 0 else 1.0
 
-    if vol_spike_ratio < 1.1:
+    if vol_spike_ratio < 0.85:
         return None
 
     rsi = calc_wilder_rsi(closes, 14)
@@ -838,8 +841,10 @@ def calc_full_indicators(closes, highs, lows, vols, btc_chg_24h=0.0, coin_chg_24
 
     if vol_spike_ratio >= 1.4:
         score += 10
-    elif vol_spike_ratio >= 1.1:
+    elif vol_spike_ratio >= 1.0:
         score += 6
+    elif vol_spike_ratio >= 0.85:
+        score += 3
 
     if strong_vs_btc:
         score += 10
@@ -951,7 +956,7 @@ def analyze_trade_flow_smart(trades_chrono, min_single_floor, max_single_cap, cl
     """
     تحليل تدفق السيولة بذكاء مزدوج:
     1) الصفقات الكبيرة المنفردة (عتبة ديناميكية تتكيف مع سيولة العملة).
-    2) التجميع المقسّم (TWAP Clusters): رصد 3+ أوامر شراء متتالية بفارق زمني حتى 45 ثانية.
+    2) التجميع المقسّم عبر نوافذ 60 ثانية (TWAP Windows): لا يتأثر بصفقات البيع الصغيرة المتخللة.
     """
     if not trades_chrono:
         return 50.0, 0, 0, 0, 0.0, 0.0
@@ -963,45 +968,37 @@ def analyze_trade_flow_smart(trades_chrono, min_single_floor, max_single_cap, cl
     buy_vol, sell_vol = 0.0, 0.0
     whale_buys, whale_sells = 0, 0
     largest_buy_usd = 0.0
-    twap_clusters = 0
+    minute_buckets = {}
 
-    streak_count = 0
-    streak_usd = 0.0
-    last_buy_ts = 0
-
-    for t in trades_chrono:
+    for idx, t in enumerate(trades_chrono):
         usd = t["usd"]
         is_buy = t["is_buy"]
         ts_ms = t["ts_ms"]
+        bucket_key = (ts_ms // 60000) if ts_ms > 0 else (idx // 15)
+        b_stat = minute_buckets.setdefault(bucket_key, {"b_cnt": 0, "b_usd": 0.0, "s_usd": 0.0})
 
         if is_buy:
             buy_vol += usd
+            b_stat["b_cnt"] += 1
+            b_stat["b_usd"] += usd
             if usd >= dynamic_whale_thresh:
                 whale_buys += 1
             if usd > largest_buy_usd:
                 largest_buy_usd = usd
-
-            if streak_count == 0 or (ts_ms - last_buy_ts <= 45000):
-                streak_count += 1
-                streak_usd += usd
-                last_buy_ts = ts_ms
-            else:
-                if streak_count >= 3 and streak_usd >= cluster_min_usd:
-                    twap_clusters += 1
-                streak_count = 1
-                streak_usd = usd
-                last_buy_ts = ts_ms
         else:
             sell_vol += usd
+            b_stat["s_usd"] += usd
             if usd >= dynamic_whale_thresh:
                 whale_sells += 1
-            if streak_count >= 3 and streak_usd >= cluster_min_usd:
-                twap_clusters += 1
-            streak_count = 0
-            streak_usd = 0.0
 
-    if streak_count >= 3 and streak_usd >= cluster_min_usd:
-        twap_clusters += 1
+    twap_clusters = 0
+    for b_stat in minute_buckets.values():
+        if (
+            b_stat["b_cnt"] >= 3
+            and b_stat["b_usd"] >= cluster_min_usd
+            and b_stat["b_usd"] >= b_stat["s_usd"] * 1.25
+        ):
+            twap_clusters += 1
 
     taker_buy_pct = (buy_vol / total_vol * 100.0) if total_vol > 0 else 50.0
     net_delta_usd = buy_vol - sell_vol
@@ -1028,7 +1025,7 @@ def enrich_whales_stage2(item):
                         "ts_ms": int(t.get("T", 0)),
                     })
                 taker_buy_pct, whale_buys, whale_sells, twap_clusters, largest_buy_usd, net_delta_usd = analyze_trade_flow_smart(
-                    parsed, min_single_floor=1200.0, max_single_cap=4000.0, cluster_min_usd=750.0
+                    parsed, min_single_floor=1200.0, max_single_cap=4000.0, cluster_min_usd=600.0
                 )
         except Exception:
             pass
@@ -1059,7 +1056,7 @@ def enrich_whales_stage2(item):
                         "ts_ms": ts_val,
                     })
                 taker_buy_pct, whale_buys, whale_sells, twap_clusters, largest_buy_usd, net_delta_usd = analyze_trade_flow_smart(
-                    parsed, min_single_floor=750.0, max_single_cap=2500.0, cluster_min_usd=450.0
+                    parsed, min_single_floor=750.0, max_single_cap=2500.0, cluster_min_usd=350.0
                 )
         except Exception:
             pass
@@ -1350,12 +1347,13 @@ def select_signals_with_ai(state, regime, candidates):
 
     prompt = f"""
 أنت محلل فني ومالي تقرأ بيانات العملات التي اجتازت الفلترة الصارمة لنظام Sniper V14 Pro على Binance و Gate.io.
-المطلوب منك فقط اختيار أقوى العملات وتحديد مستويات الدخول والأهداف ووقف الخسارة بدقة:
+المطلوب منك تقييم العملات المرشحة وتحديد مستويات الدخول والأهداف ووقف الخسارة بدقة:
 1. اجعل `entry_high` مساوياً للسعر الحالي `price`، واجعل `entry_low` منطقة شراء منطقية أقل من `entry_high` بنسبة 0.5% إلى 1.5% (لا تضع 0.0 أبداً).
-2. اعتمد على `suggested_sl_atr` أو `ema50` لوضع وقف خسارة واقعي (`sl`) بمسافة بين 1.5% و 7% أسفل الدخول.
-3. اجعل `tp2` واقعياً لا يتجاوز +15% من الدخول، واقبل قناعة 8/10 فأعلى بشرط ألا تقل نسبة العائد للمخاطرة عن {tuning['min_rr_ratio']}.
-4. اكتب `whale_read` و `tech_read` بلغة عربية مالية واضحة دون ذكر أسماء متغيرات برمجية بالإنجليزية مثل taker_buy_pct أو twap_clusters.
-5. تجنب أي استراتيجية أثبتت ضعفها في هذه الإحصائيات: {json.dumps(state.get('strategy_stats', {}), ensure_ascii=False)}
+2. اعتمد على `suggested_sl_atr` أو `ema50` لوضع وقف خسارة واقعي (`sl`) بمسافة بين 1.5% و 6.5% أسفل الدخول.
+3. اجعل `tp1` يحقق عائداً للمخاطرة لا يقل عن {tuning['min_rr_ratio']} مقارنة بـ `sl`، واجعل `tp2` واقعياً لا يتجاوز +15% من الدخول.
+4. بما أن هذه العملات اجتازت بالفعل فلاتر 1H و 4H وتدفق السيولة، أعطها تقييماً عادلاً من 7 إلى 10 (لا ترفض العملة إلا إذا وجدت عيباً فنياً واضحاً).
+5. اكتب `whale_read` و `tech_read` بلغة عربية مالية واضحة دون ذكر أسماء متغيرات برمجية بالإنجليزية مثل taker_buy_pct أو twap_clusters.
+6. تجنب أي استراتيجية أثبتت ضعفها في هذه الإحصائيات: {json.dumps(state.get('strategy_stats', {}), ensure_ascii=False)}
 
 حالة السوق: BTC {regime['btc_price']}$ (24س: {regime['btc_24h']:+.2f}% | 1س: {regime['btc_1h']:+.2f}%) | الخوف والطمع: {regime['fng_val']}
 العملات المرشحة: {json.dumps(clean_candidates, ensure_ascii=False)}
@@ -1363,7 +1361,7 @@ def select_signals_with_ai(state, regime, candidates):
 أرجع JSON بهذه البنية الدقيقة فقط:
 {{
   "signals": [
-    {{"base": "XRP", "confidence": 9, "risk_level": "خطر منخفض", "strategy": "ADX + MFI + TWAP Accumulation", "entry_low": 0.0, "entry_high": 0.0, "tp1": 0.0, "tp2": 0.0, "sl": 0.0, "whale_read": "قراءة التجميع المقسم والمحافظ والتمويل", "tech_read": "قراءة فريم 1H و 4H و ADX/MFI", "risk_note": "تحذير مخاطر"}}
+    {{"base": "XRP", "confidence": 8, "risk_level": "خطر منخفض", "strategy": "ADX + MFI + TWAP Accumulation", "entry_low": 0.0, "entry_high": 0.0, "tp1": 0.0, "tp2": 0.0, "sl": 0.0, "whale_read": "قراءة التجميع المقسم والمحافظ والتمويل", "tech_read": "قراءة فريم 1H و 4H و ADX/MFI", "risk_note": "تحذير مخاطر"}}
   ]
 }}
 """
@@ -1459,12 +1457,12 @@ def main():
     with ThreadPoolExecutor(max_workers=15) as ex:
         for res in ex.map(enrich_whales_stage2, tech_passed[:40]):
             all_analyzed.append(res)
-            has_whale_or_twap = (res["whale_buys"] >= 1) or (res["twap_clusters"] >= 1)
+            single_whale_ok = (res["whale_buys"] >= 1) and (res["whale_buys"] >= res["whale_sells"])
+            twap_accum_ok = (res["twap_clusters"] >= 2) and (res["net_delta_usd"] > 0)
             if (
                 res["taker_buy_pct"] >= req_whale
                 and res["net_delta_usd"] > 0
-                and has_whale_or_twap
-                and res["whale_buys"] >= res["whale_sells"]
+                and (single_whale_ok or twap_accum_ok)
                 and res["spread_pct"] <= MAX_SPREAD_PCT
             ):
                 candidates.append(res)
@@ -1505,7 +1503,10 @@ def main():
         return
 
     signals = select_signals_with_ai(state, regime, confirmed_candidates)
-    min_conf = 8
+    if confirmed_candidates and not signals:
+        log.info("Gemini لم يرجع إشارات للعملات المرشحة في هذه الدورة.")
+
+    min_conf = 7
     max_picks = MAX_NEW_PICKS_DEFENSIVE if regime["defensive"] else MAX_NEW_PICKS_NORMAL
     valid_signals, cand_map = [], {c["base"]: c for c in confirmed_candidates}
 
@@ -1516,43 +1517,71 @@ def main():
 
     for sig in signals:
         base = str(sig.get("base", "")).upper().strip()
-        if base in cand_map and int(sig.get("confidence", 0)) >= min_conf:
-            c = cand_map[base]
-            live_price = float(c["price"])
-            entry_low = float(sig.get("entry_low", 0))
-            entry_high = float(sig.get("entry_high", 0))
-            tp1 = float(sig.get("tp1", 0))
-            tp2 = float(sig.get("tp2", 0))
-            sl = float(sig.get("sl", 0))
+        conf = int(sig.get("confidence", 0))
+        if base not in cand_map:
+            continue
+        if conf < min_conf:
+            log.info(f"استبعاد {base} من Gemini: القناعة {conf}/10 أقل من {min_conf}.")
+            continue
 
-            if live_price <= 0 or abs(entry_high - live_price) / live_price > 0.02:
+        c = cand_map[base]
+        live_price = float(c["price"])
+        entry_low = float(sig.get("entry_low", 0))
+        entry_high = float(sig.get("entry_high", 0))
+        tp1 = float(sig.get("tp1", 0))
+        tp2 = float(sig.get("tp2", 0))
+        sl = float(sig.get("sl", 0))
+
+        if live_price <= 0:
+            continue
+        if entry_high <= 0 or abs(entry_high - live_price) / live_price > 0.02:
+            entry_high = live_price
+
+        if entry_low <= 0 or entry_low < entry_high * 0.96 or entry_low > entry_high:
+            entry_low = format_price_smart(entry_high * 0.992)
+
+        sl_pct = ((entry_high - sl) / entry_high) * 100.0 if (sl > 0 and sl < entry_high) else 0.0
+        if sl_pct < MIN_SL_DIST_PCT or sl_pct > MAX_SL_DIST_PCT:
+            fallback_sl = float(c.get("suggested_sl_atr", 0))
+            fb_pct = ((entry_high - fallback_sl) / entry_high) * 100.0 if (fallback_sl > 0 and fallback_sl < entry_high) else 0.0
+            if MIN_SL_DIST_PCT <= fb_pct <= MAX_SL_DIST_PCT:
+                sl = fallback_sl
+            else:
+                sl = format_price_smart(entry_high * 0.975)
+
+        risk = entry_high - sl
+        sl_pct = (risk / entry_high) * 100.0
+        min_req_tp1 = format_price_smart(entry_high + (risk * tuning["min_rr_ratio"]))
+        if tp1 < min_req_tp1:
+            if ((min_req_tp1 - entry_high) / entry_high) * 100.0 <= 8.5:
+                tp1 = min_req_tp1
+
+        min_req_tp2 = format_price_smart(entry_high + ((tp1 - entry_high) * 1.45))
+        if tp2 < min_req_tp2:
+            tp2 = min_req_tp2
+
+        max_tp2 = format_price_smart(entry_high * (1.0 + MAX_TP2_GAIN_PCT / 100.0))
+        if tp2 > max_tp2:
+            tp2 = max_tp2
+
+        reward = tp1 - entry_high
+        rr_ratio = (reward / risk) if risk > 0 else 0.0
+
+        if (
+            MIN_SL_DIST_PCT <= sl_pct <= MAX_SL_DIST_PCT
+            and sl < entry_high < tp1 < tp2
+            and rr_ratio >= tuning["min_rr_ratio"]
+        ):
+            pos_usd, risk_usd = calculate_position_size(cap, risk_pct, entry_high, sl)
+            if current_exposure_usd + pos_usd > max_exposure_usd:
+                log.info(f"تخطي {base} لتجاوز سقف انكشاف المحفظة ({max_exposure_usd:,.0f}$).")
                 continue
-
-            if entry_low <= 0 or entry_low < entry_high * 0.96 or entry_low > entry_high:
-                entry_low = format_price_smart(entry_high * 0.992)
-
-            max_tp2 = format_price_smart(entry_high * (1.0 + MAX_TP2_GAIN_PCT / 100.0))
-            if tp2 > max_tp2:
-                tp2 = max_tp2
-
-            risk = entry_high - sl
-            sl_pct = (risk / entry_high) * 100.0 if entry_high > 0 else 0.0
-            reward = tp1 - entry_high
-            rr_ratio = (reward / risk) if risk > 0 else 0.0
-
-            if (
-                MIN_SL_DIST_PCT <= sl_pct <= MAX_SL_DIST_PCT
-                and sl < entry_high < tp1 < tp2
-                and rr_ratio >= tuning["min_rr_ratio"]
-            ):
-                pos_usd, risk_usd = calculate_position_size(cap, risk_pct, entry_high, sl)
-                if current_exposure_usd + pos_usd > max_exposure_usd:
-                    log.info(f"تخطي {base} لتجاوز سقف انكشاف المحفظة ({max_exposure_usd:,.0f}$).")
-                    continue
-                current_exposure_usd += pos_usd
-                valid_signals.append((sig, c, pos_usd, risk_usd, entry_low, tp2))
-                if len(valid_signals) >= max_picks:
-                    break
+            current_exposure_usd += pos_usd
+            valid_signals.append((sig, c, pos_usd, risk_usd, entry_low, entry_high, tp1, tp2, sl))
+            if len(valid_signals) >= max_picks:
+                break
+        else:
+            log.info(f"استبعاد {base}: SL {sl_pct:.2f}% | R:R {rr_ratio:.2f} (المطلوب {tuning['min_rr_ratio']}).")
 
     if valid_signals:
         state["last_signal_created_ts"] = now_ts
@@ -1564,12 +1593,9 @@ def main():
             f"💰 رأس المال: <b>{cap:,.0f}$</b> | المخاطرة: <b>{risk_pct}%</b>\n",
         ]
         now_str = datetime.now(CAIRO_TZ).strftime("%Y-%m-%d %H:%M")
-        for idx, (sig, c, pos_usd, risk_usd, entry_low, tp2) in enumerate(valid_signals, 1):
+        for idx, (sig, c, pos_usd, risk_usd, entry_low, entry_high, tp1, tp2, sl) in enumerate(valid_signals, 1):
             base = c["base"]
             exch = c["primary_exchange"]
-            entry_high = float(sig["entry_high"])
-            tp1 = float(sig["tp1"])
-            sl = float(sig["sl"])
             f_txt = f"<b>{c['funding_rate_pct']:+.4f}%</b>" if c.get("funding_rate_pct") is not None else "<b>Spot فقط</b>"
 
             lines.append(
