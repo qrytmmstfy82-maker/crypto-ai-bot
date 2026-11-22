@@ -4,7 +4,7 @@
   "force_scan_report": false,
   "capital_usd": 5000.0,
   "risk_pct": 1.5,
-  "last_update_id": 508938812,
+  "last_update_id": 508938813,
   "last_daily_report_date": "2026-11-21",
   "last_gemini_alert_ts": 0,
   "last_signal_created_ts": 1795354218,
@@ -67,7 +67,7 @@
       "whale_warned": false,
       "opened_ts": 1795330818,
       "opened_at": "2026-11-22 09:00",
-      "missing_ticks": 4
+      "missing_ticks": 5
     },
     {
       "base": "COMBO",
@@ -91,7 +91,7 @@
       "whale_warned": false,
       "opened_ts": 1795330818,
       "opened_at": "2026-11-22 09:00",
-      "missing_ticks": 4
+      "missing_ticks": 5
     },
     {
       "base": "SSV",
