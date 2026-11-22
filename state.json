@@ -7,9 +7,12 @@
   "last_update_id": 508938812,
   "last_daily_report_date": "2026-11-21",
   "last_gemini_alert_ts": 0,
-  "last_signal_created_ts": 1795327217,
+  "last_signal_created_ts": 1795330818,
   "last_tuning_ts": 0,
-  "last_signal_time": {},
+  "last_signal_time": {
+    "LEVER": 1795330818,
+    "COMBO": 1795330818
+  },
   "loss_blacklist": {},
   "tuning": {
     "min_whale_buy_normal": 52.5,
@@ -39,7 +42,54 @@
     "تخفيف تدريجي تلقائي (هدوء السوق 6س): الحيتان 55.0%→54.0% | التقييم 64→63"
   ],
   "past_decisions": [],
-  "active_trades": [],
+  "active_trades": [
+    {
+      "base": "LEVER",
+      "exchange": "Binance",
+      "strategy": "DIP_HUNTER: Dual-Engine Adaptive Setup",
+      "entry": 0.000175,
+      "highest_price": 0.000175,
+      "tp1": 0.0001838,
+      "tp2": 0.0001925,
+      "sl": 0.0001691,
+      "sl_initial": 0.0001691,
+      "atr_val": 1.55e-05,
+      "pos_usd": 1000.0,
+      "entry_adx": 24.0,
+      "entry_mfi": 13.8,
+      "entry_rsi": 15.6,
+      "entry_whale": 78.1,
+      "entry_score": 88,
+      "tp1_hit": false,
+      "tp2_hit": false,
+      "whale_warned": false,
+      "opened_ts": 1795330818,
+      "opened_at": "2026-11-22 09:00"
+    },
+    {
+      "base": "COMBO",
+      "exchange": "Binance",
+      "strategy": "DIP_HUNTER: Dual-Engine Adaptive Setup",
+      "entry": 0.0276,
+      "highest_price": 0.0276,
+      "tp1": 0.02898,
+      "tp2": 0.03036,
+      "sl": 0.02667,
+      "sl_initial": 0.02667,
+      "atr_val": 0.00697143,
+      "pos_usd": 1000.0,
+      "entry_adx": 24.0,
+      "entry_mfi": 16.6,
+      "entry_rsi": 17.7,
+      "entry_whale": 71.2,
+      "entry_score": 85,
+      "tp1_hit": false,
+      "tp2_hit": false,
+      "whale_warned": false,
+      "opened_ts": 1795330818,
+      "opened_at": "2026-11-22 09:00"
+    }
+  ],
   "pending_scan": [],
   "self_rules": [
     "اشترط توافق ADX > 22 مع MFI > 50 واتجاه 1H+4H وسيولة حيتان حقيقية، وتجنب قمم البولينجر ونزيف البيتكوين."
