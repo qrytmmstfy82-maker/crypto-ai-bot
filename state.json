@@ -7,13 +7,14 @@
   "last_update_id": 508938815,
   "last_daily_report_date": "2026-11-22",
   "last_gemini_alert_ts": 0,
-  "last_signal_created_ts": 1795397417,
+  "last_signal_created_ts": 1795408219,
   "last_tuning_ts": 0,
   "last_signal_time": {
     "LEVER": 1795330818,
     "COMBO": 1795330818,
     "SSV": 1795332616,
-    "ACE": 1795374023
+    "ACE": 1795374023,
+    "LAB": 1795408219
   },
   "loss_blacklist": {},
   "tuning": {
@@ -104,7 +105,32 @@
       "evaluated": true
     }
   ],
-  "active_trades": [],
+  "active_trades": [
+    {
+      "base": "LAB",
+      "exchange": "Gate.io",
+      "strategy": "DIP_HUNTER: Dual-Engine Adaptive Setup",
+      "entry": 0.03182,
+      "highest_price": 0.03182,
+      "tp1": 0.03359,
+      "tp2": 0.03439,
+      "sl": 0.03051,
+      "sl_initial": 0.03051,
+      "atr_val": 0.00041429,
+      "pos_usd": 1000.0,
+      "entry_adx": 24.0,
+      "entry_mfi": 36.3,
+      "entry_rsi": 36.0,
+      "entry_whale": 57.1,
+      "entry_score": 76,
+      "be_hit": false,
+      "tp1_hit": false,
+      "tp2_hit": false,
+      "whale_warned": false,
+      "opened_ts": 1795408219,
+      "opened_at": "2026-11-23 06:30"
+    }
+  ],
   "pending_scan": [],
   "self_rules": [
     "اشترط توافق ADX > 22 مع MFI > 50 واتجاه 1H+4H وسيولة حيتان حقيقية، وتجنب قمم البولينجر ونزيف البيتكوين."

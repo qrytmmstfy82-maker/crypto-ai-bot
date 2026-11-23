@@ -7,3 +7,4 @@ timestamp,event,base,exchange,strategy,confidence,tech_score,adx,mfi,rsi,taker_b
 2026-11-22 21:30,CLOSE,COMBO,Binance,DIP_HUNTER: Dual-Engine Adaptive Setup,,85,24.0,16.6,17.7,71.2,0.0276,0.02898,0.03036,0.02667,0.02667,False,MANUAL_CLOSE,0.0
 2026-11-22 22:30,CLOSE,SSV,Binance,DIP_HUNTER: Dual-Engine Adaptive Setup,,77,24.0,28.8,30.6,77.4,1.515,1.5852,1.6168,1.463,1.5645,True,WIN_PROTECTED,2.84
 2026-11-23 01:00,CLOSE,ACE,Binance,DIP_HUNTER: Dual-Engine Adaptive Setup,,94,24.0,1.0,12.8,52.9,0.068,0.07112,0.0745,0.06569,0.06939,True,WIN_PROTECTED,0.44
+2026-11-23 06:30,OPEN,LAB,Gate.io,DIP_HUNTER: Dual-Engine Adaptive Setup,8,76,24.0,36.3,36.0,57.1,0.03182,0.03359,0.03439,0.03051,0.03051,False,,
