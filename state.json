@@ -35,7 +35,7 @@
   },
   "strategy_stats": {
     "DIP_HUNTER: Dual-Engine Adaptive Setup": {
-      "wins": 3,
+      "wins": 4,
       "losses": 1
     }
   },
@@ -45,7 +45,7 @@
       "losses": 0
     },
     "Gate.io": {
-      "wins": 1,
+      "wins": 2,
       "losses": 1
     }
   },
@@ -135,40 +135,28 @@
       "entry_score": 71,
       "closed_at": "2026-11-23 20:00",
       "evaluated": true
-    }
-  ],
-  "active_trades": [
+    },
     {
       "base": "WPAY",
       "exchange": "Gate.io",
       "strategy": "DIP_HUNTER: Dual-Engine Adaptive Setup",
-      "entry": 0.9461,
-      "highest_price": 0.977,
-      "tp1": 0.98377,
-      "tp2": 1.012,
-      "sl": 0.94894,
-      "sl_initial": 0.9182,
-      "atr_val": 0.01555571,
-      "pos_usd": 1000.0,
-      "entry_adx": 24.0,
-      "entry_mfi": 35.9,
+      "tp1_hit": false,
+      "outcome": "WIN_LOCKED",
+      "pnl_pct": 0.15,
       "entry_rsi": 27.9,
       "entry_whale": 57.1,
       "entry_score": 68,
-      "be_hit": true,
-      "tp1_hit": false,
-      "tp2_hit": false,
-      "whale_warned": false,
-      "opened_ts": 1795420818,
-      "opened_at": "2026-11-23 10:00",
-      "missing_ticks": 0
-    },
+      "closed_at": "2026-11-24 00:00",
+      "evaluated": true
+    }
+  ],
+  "active_trades": [
     {
       "base": "GENIUS",
       "exchange": "Binance",
       "strategy": "DIP_HUNTER: Dual-Engine Adaptive Setup",
       "entry": 0.2911,
-      "highest_price": 0.2923,
+      "highest_price": 0.2934,
       "tp1": 0.30204,
       "tp2": 0.30696,
       "sl": 0.283,
