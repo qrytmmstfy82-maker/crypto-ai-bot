@@ -18,7 +18,9 @@
     "WPAY": 1795420818,
     "IRYS": 1795426220
   },
-  "loss_blacklist": {},
+  "loss_blacklist": {
+    "IRYS": 1795543219
+  },
   "tuning": {
     "min_whale_buy_normal": 51.0,
     "min_whale_buy_defensive": 55.0,
@@ -33,7 +35,7 @@
   "strategy_stats": {
     "DIP_HUNTER: Dual-Engine Adaptive Setup": {
       "wins": 3,
-      "losses": 0
+      "losses": 1
     }
   },
   "exchange_stats": {
@@ -43,7 +45,7 @@
     },
     "Gate.io": {
       "wins": 1,
-      "losses": 0
+      "losses": 1
     }
   },
   "learning_log": [
@@ -119,6 +121,19 @@
       "entry_score": 76,
       "closed_at": "2026-11-23 18:00",
       "evaluated": true
+    },
+    {
+      "base": "IRYS",
+      "exchange": "Gate.io",
+      "strategy": "DIP_HUNTER: Dual-Engine Adaptive Setup",
+      "tp1_hit": false,
+      "outcome": "LOSS",
+      "pnl_pct": -4.82,
+      "entry_rsi": 36.0,
+      "entry_whale": 51.1,
+      "entry_score": 71,
+      "closed_at": "2026-11-23 20:00",
+      "evaluated": true
     }
   ],
   "active_trades": [
@@ -145,31 +160,6 @@
       "whale_warned": false,
       "opened_ts": 1795420818,
       "opened_at": "2026-11-23 10:00",
-      "missing_ticks": 0
-    },
-    {
-      "base": "IRYS",
-      "exchange": "Gate.io",
-      "strategy": "DIP_HUNTER: Dual-Engine Adaptive Setup",
-      "entry": 0.01806,
-      "highest_price": 0.01821,
-      "tp1": 0.01925,
-      "tp2": 0.01995,
-      "sl": 0.0172,
-      "sl_initial": 0.0172,
-      "atr_val": 0.00041714,
-      "pos_usd": 1000.0,
-      "entry_adx": 24.0,
-      "entry_mfi": 26.2,
-      "entry_rsi": 36.0,
-      "entry_whale": 51.1,
-      "entry_score": 71,
-      "be_hit": false,
-      "tp1_hit": false,
-      "tp2_hit": false,
-      "whale_warned": false,
-      "opened_ts": 1795426220,
-      "opened_at": "2026-11-23 11:30",
       "missing_ticks": 0
     }
   ],
