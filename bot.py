@@ -5,6 +5,8 @@ import time
 import html
 import json
 import logging
+import xml.etree.ElementTree as ET
+from email.utils import parsedate_to_datetime
 from datetime import datetime, timezone, timedelta
 from concurrent.futures import ThreadPoolExecutor
 import requests
@@ -32,6 +34,14 @@ BINANCE_API = clean_url("https://data-api.binance.vision")
 BINANCE_FAPI = clean_url("https://fapi.binance.com")
 GATE_API = clean_url("https://api.gateio.ws/api/v4")
 FNG_API = clean_url("https://api.alternative.me/fng/?limit=1")
+
+NEWS_FEEDS = [
+    ("CoinDesk", "https://www.coindesk.com/arc/outboundfeeds/rss/"),
+    ("Cointelegraph", "https://cointelegraph.com/rss"),
+    ("Decrypt", "https://decrypt.co/feed"),
+    ("CryptoSlate", "https://cryptoslate.com/feed/"),
+    ("NewsBTC", "https://www.newsbtc.com/feed/"),
+]
 
 DEFAULT_CAPITAL_USD = 5000.0
 RISK_PER_TRADE_PCT = 1.0
@@ -79,7 +89,7 @@ SESSION = requests.Session()
 SESSION.trust_env = False
 SESSION.mount("https://", HTTPAdapter(pool_connections=50, pool_maxsize=50, max_retries=2))
 SESSION.mount("http://", HTTPAdapter(pool_connections=10, pool_maxsize=10, max_retries=2))
-SESSION.headers.update({"User-Agent": "SniperV19DualEngine/1.3"})
+SESSION.headers.update({"User-Agent": "SniperV19DualEngine/1.5"})
 GEMINI_CALL_COUNT = 0
 
 
@@ -99,6 +109,7 @@ def default_state():
     return {
         "version": "V19_DUAL_ENGINE",
         "paused": False,
+        "news_enabled": True,
         "force_scan_report": False,
         "capital_usd": DEFAULT_CAPITAL_USD,
         "risk_pct": RISK_PER_TRADE_PCT,
@@ -107,13 +118,14 @@ def default_state():
         "last_gemini_alert_ts": 0,
         "last_signal_created_ts": int(time.time()),
         "last_tuning_ts": 0,
+        "seen_news_links": [],
         "last_signal_time": {},
         "loss_blacklist": {},
         "tuning": dict(DEFAULT_TUNING),
         "strategy_stats": {},
         "exchange_stats": {"Binance": {"wins": 0, "losses": 0}, "Gate.io": {"wins": 0, "losses": 0}},
         "learning_log": [
-            "ترقية النظام إلى Sniper V19.3: رصد قمم الشموع بين الدورات وقفل الأرباح المتدرج لمنع ضياع الربح."
+            "ترقية النظام إلى Sniper V19.5: تفعيل رادار الأخبار الصاروخية (إدراجات، حرق، شراكات) وفحص توفر العملة على المنصات فوراً."
         ],
         "past_decisions": [],
         "active_trades": [],
@@ -206,7 +218,7 @@ def build_stats_report(state):
 
     if not closed_rows:
         return (
-            "📊 <b>إحصائيات الأداء (Sniper V19.3 Dual-Engine)</b>\n\n"
+            "📊 <b>إحصائيات الأداء (Sniper V19.5 Dual-Engine)</b>\n\n"
             "لا توجد صفقات مغلقة مسجّلة حتى الآن.\n"
             f"• الصفقات المفتوحة حالياً: <b>{len(state.get('active_trades', []))}</b>"
         )
@@ -254,7 +266,7 @@ def build_stats_report(state):
         st_lines.append(f"• <b>{html.escape(st)}:</b> {d['w']}W/{d['l']}L ({wr_st:.0f}%) | <b>{d['pnl']:+.2f}%</b>")
 
     return (
-        f"📊 <b>التقرير الإحصائي الشامل — Sniper V19.3 Dual-Engine</b>\n\n"
+        f"📊 <b>التقرير الإحصائي الشامل — Sniper V19.5 Dual-Engine</b>\n\n"
         f"• إجمالي الصفقات المغلقة: <b>{total}</b> (ربح: <b>{len(wins)}</b> ✅ | خسارة: <b>{len(losses)}</b> 🛑 | تعادل: <b>{evens}</b>)\n"
         f"• نسبة النجاح الصافية: <b>{win_rate:.1f}%</b>\n"
         f"• صافي الحركة السعرية التراكمي: <b>{net_pnl:+.2f}%</b>\n"
@@ -300,6 +312,139 @@ def send_telegram(text):
             log.warning(f"خطأ اتصال بتليجرام ({type(e).__name__}: {e})")
             ok = False
     return ok
+
+
+def fetch_crypto_news(max_age_minutes=45):
+    now_utc = datetime.now(timezone.utc)
+    collected = []
+    for source_name, feed_url in NEWS_FEEDS:
+        try:
+            r = SESSION.get(clean_url(feed_url), timeout=10)
+            if not r.ok:
+                continue
+            root = ET.fromstring(r.content)
+            for item in root.findall(".//item")[:8]:
+                title = (item.findtext("title") or "").strip()
+                link = (item.findtext("link") or "").strip()
+                pub_date_str = (item.findtext("pubDate") or "").strip()
+                if not title or not link:
+                    continue
+                age_mins = 0
+                if pub_date_str:
+                    try:
+                        pub_dt = parsedate_to_datetime(pub_date_str)
+                        if pub_dt.tzinfo is None:
+                            pub_dt = pub_dt.replace(tzinfo=timezone.utc)
+                        age_mins = (now_utc - pub_dt).total_seconds() / 60.0
+                    except Exception:
+                        pass
+                if age_mins <= max_age_minutes:
+                    collected.append({
+                        "source": source_name,
+                        "title": title,
+                        "link": link,
+                        "age_mins": round(age_mins)
+                    })
+        except Exception as e:
+            log.warning(f"تعذر جلب أخبار {source_name}: {e}")
+    return collected
+
+
+def process_market_news(state, force_manual=False, binance_all=None, gate_all=None):
+    if not force_manual and not state.get("news_enabled", True):
+        return
+    seen_links = set(state.get("seen_news_links", []))
+    raw_news = fetch_crypto_news(max_age_minutes=240 if force_manual else 45)
+    fresh_news = [n for n in raw_news if n["link"] not in seen_links] if not force_manual else raw_news[:18]
+
+    if not fresh_news:
+        if force_manual:
+            send_telegram("📰 <b>رادار الأخبار:</b> لا توجد أخبار جديدة عاجلة في الوقت الحالي.")
+        return
+
+    active_coins = [t["base"] for t in state.get("active_trades", [])]
+    prompt = f"""
+أنت محلل أخبار ومحفزات سوق العملات الرقمية لنظام Sniper V19.5.
+العملات المفتوحة حالياً في محفظة المستخدم: {active_coins if active_coins else "لا يوجد"}.
+
+قم بمراجعة الأخبار الخام التالية وصنّفها بدقة:
+1. **أخبار صاروخية (`rocket_catalysts`)**: أخبار عن عملات محددة قد تسبب قفزة سعرية سريعة (مثل: إدراج على Binance أو Upbit أو Coinbase، حرق ضخم للتوكنات، برنامج إعادة شراء Buyback، شراكة كبرى مع شركة عالمية، إطلاق شبكة رئيسية، أو موافقة ETF لعملة بديلة).
+2. **أخبار السوق العامة (`general_news`)**: أخبار مهمة تؤثر على البيتكوين أو السوق ككل أو على العملات المفتوحة في محفظة المستخدم.
+(تجاهل المقالات التعليمية والتوقعات العشوائية والأخبار الضعيفة).
+
+الأخبار الخام:
+{json.dumps(fresh_news[:20], ensure_ascii=False)}
+
+أرجع JSON بهذه البنية الدقيقة فقط:
+{{
+  "rocket_catalysts": [
+    {{
+      "coin_symbol": "الرمز بالإنجليزية مثل SOL أو XRP",
+      "catalyst_type": "إدراج منصة / حرق / إعادة شراء / شراكة كبرى",
+      "power_level": "انفجاري 🔥 أو قوي ⚡",
+      "headline_ar": "شرح الخبر بالعربية في سطر واحد واضح",
+      "source": "اسم المصدر",
+      "link": "الرابط الأصلي"
+    }}
+  ],
+  "general_news": [
+    {{
+      "headline_ar": "الخبر مترجماً ومصاغاً باحترافية",
+      "impact": "إيجابي 🟢 أو سلبي 🔴",
+      "coin_tag": "BTC أو اسم العملة أو عام",
+      "source": "اسم المصدر",
+      "link": "الرابط الأصلي"
+    }}
+  ]
+}}
+"""
+    res = call_gemini(state, prompt)
+    for n in fresh_news:
+        seen_links.add(n["link"])
+    state["seen_news_links"] = list(seen_links)[-200:]
+
+    if not isinstance(res, dict):
+        return
+
+    rockets = res.get("rocket_catalysts") or []
+    general_items = res.get("general_news") or []
+
+    # 1) إرسال تنبيه مستقل للأخبار الصاروخية مع فحص توفر العملة وسعرها اللحظي على المنصتين
+    if rockets:
+        r_lines = [f"🚀 <b>تنبيه رادار الصواريخ — محفّزات انفجارية مرصودة ({len(rockets)})</b>\n"]
+        for idx, rk in enumerate(rockets[:4], 1):
+            sym = str(rk.get("coin_symbol", "")).upper().replace("/USDT", "").replace("USDT", "").strip()
+            b_info = (binance_all or {}).get(sym)
+            g_info = (gate_all or {}).get(sym)
+            avail_parts = []
+            if b_info:
+                avail_parts.append(f"Binance (<code>{b_info['price']}</code> | <b>{b_info['chg_24h']:+.1f}%</b>)")
+            if g_info:
+                avail_parts.append(f"Gate.io (<code>{g_info['price']}</code> | <b>{g_info['chg_24h']:+.1f}%</b>)")
+            avail_txt = " + ".join(avail_parts) if avail_parts else "غير مدرجة للتداول الفوري حالياً"
+
+            r_lines.append(
+                f"{idx}) 💎 <b>{html.escape(sym)}</b> | {html.escape(str(rk.get('catalyst_type', 'محفز قوي')))} — <b>[{html.escape(str(rk.get('power_level', 'قوي ⚡')))}]</b>\n"
+                f"   • <b>الخبر:</b> {html.escape(str(rk.get('headline_ar', '')))}\n"
+                f"   • <b>التوفر والسعر الآن:</b> {avail_txt}\n"
+                f"   • المصدر: <a href=\"{html.escape(str(rk.get('link', '')))}\">{html.escape(str(rk.get('source', 'المصدر')))}</a>"
+            )
+        send_telegram("\n\n".join(r_lines))
+
+    # 2) إرسال أخبار السوق العامة أو المرتبطة بمحفظتك
+    if general_items:
+        lines = ["📰 <b>رادار أخبار الكريبتو العاجلة (تحليل Gemini)</b>\n"]
+        for idx, it in enumerate(general_items[:5], 1):
+            tag = html.escape(str(it.get("coin_tag", "عام")))
+            alert_prefix = "🚨 <b>[عملة في محفظتك!]</b> " if any(c in tag.upper() for c in active_coins) else ""
+            lines.append(
+                f"{idx}) {alert_prefix}<b>[{html.escape(str(it.get('impact', 'محايد ⚪')))}]</b> ({tag})\n"
+                f"   • {html.escape(str(it.get('headline_ar', '')))}\n"
+                f"   • المصدر: <a href=\"{html.escape(str(it.get('link', '')))}\">{html.escape(str(it.get('source', 'المصدر')))}</a>"
+            )
+        send_telegram("\n\n".join(lines))
+    elif force_manual and not rockets:
+        send_telegram("📰 <b>رادار الأخبار:</b> تم فحص آخر الأخبار ولا توجد أخبار صاروخية أو جوهرية مؤثرة حالياً.")
 
 
 def evolve_bot_mathematically(state, allow_loosen=True):
@@ -402,10 +547,19 @@ def process_telegram_commands(state, binance_all=None, gate_all=None):
             send_telegram("⏸️ <b>تم إيقاف الإشارات الجديدة مؤقتاً.</b>\nسيستمر البوت في مراقبة الصفقات المفتوحة وتأمين الأرباح. أرسل /resume للاستئناف.")
         elif cmd == "/resume":
             state["paused"] = False
-            send_telegram("▶️ <b>تم استئناف عمل القناص الهجين V19.3 بالكامل.</b>")
+            send_telegram("▶️ <b>تم استئناف عمل القناص الهجين V19.5 بالكامل.</b>")
         elif cmd == "/scan":
             state["force_scan_report"] = True
             send_telegram("🔎 <b>تم استلام طلب الفحص الفوري!</b>\nسيتم فحص العملات النشطة بالمحرك المناسب وإرسال أقوى 3 فرص الآن.")
+        elif cmd == "/news":
+            if len(parts) >= 2 and parts[1].lower() in ("off", "stop"):
+                state["news_enabled"] = False
+                send_telegram("🔕 <b>تم إيقاف إشعارات الأخبار التلقائية.</b>\nيمكنك طلب الأخبار يدوياً في أي وقت بإرسال <code>/news</code> أو تفعيلها بـ <code>/news on</code>.")
+            elif len(parts) >= 2 and parts[1].lower() in ("on", "start"):
+                state["news_enabled"] = True
+                send_telegram("🔔 <b>تم تفعيل رادار الأخبار العاجلة والصواريخ التلقائي.</b>")
+            else:
+                process_market_news(state, force_manual=True, binance_all=binance_all, gate_all=gate_all)
         elif cmd == "/stats":
             send_telegram(build_stats_report(state))
         elif cmd == "/trades":
@@ -482,9 +636,11 @@ def process_telegram_commands(state, binance_all=None, gate_all=None):
             active = state.get("active_trades", [])
             total_alloc = sum(float(tr.get("pos_usd", 0)) for tr in active)
             learn_txt = "\n".join([f"• {html.escape(r)}" for r in state.get("learning_log", [])[-3:]]) or "لم يبدأ التعديل بعد."
+            news_status = "مفعّل 🟢 (يشمل رادار الصواريخ 🚀)" if state.get("news_enabled", True) else "متوقف 🔕"
             send_telegram(
-                f"⚡ <b>حالة القناص الهجين — Sniper V19.3 Dual-Engine</b>\n"
-                f"• الحالة: {'⏸️ متوقف مؤقتاً' if state.get('paused') else '🟢 نشط (قفل الأرباح المتدرج + رصد قمم الشموع)'}\n"
+                f"⚡ <b>حالة القناص الهجين — Sniper V19.5 Dual-Engine</b>\n"
+                f"• الحالة: {'⏸️ متوقف مؤقتاً' if state.get('paused') else '🟢 نشط (قفل الأرباح + رصد القمم + رادار الصواريخ)'}\n"
+                f"• رادار الأخبار والصواريخ: <b>{news_status}</b>\n"
                 f"• رأس المال: <b>{state.get('capital_usd', DEFAULT_CAPITAL_USD):,.0f}$</b> | المخاطرة: <b>{state.get('risk_pct', RISK_PER_TRADE_PCT)}%</b>\n"
                 f"• الصفقات المفتوحة: <b>{len(active)}</b> (سيولة محجوزة: <b>{total_alloc:,.0f}$</b>)\n"
                 f"⚙️ <b>المعايير الحالية للمحركين:</b>\n"
@@ -495,9 +651,11 @@ def process_telegram_commands(state, binance_all=None, gate_all=None):
             )
         elif cmd == "/help":
             send_telegram(
-                "🤖 <b>أوامر التحكم في القناص الهجين V19.3:</b>\n\n"
+                "🤖 <b>أوامر التحكم في القناص الهجين V19.5:</b>\n\n"
                 "• <code>/status</code> — حالة البوت ومعايير المحركين\n"
                 "• <code>/trades</code> — عرض الصفقات المفتوحة وأرباحها الحية\n"
+                "• <code>/news</code> — فحص الأخبار الصاروخية وأخبار السوق الآن\n"
+                "• <code>/news off</code> | <code>/news on</code> — إيقاف/تفعيل الأخبار التلقائية\n"
                 "• <code>/stats</code> — إحصائيات النجاح لكل منصة واستراتيجية\n"
                 "• <code>/scan</code> — فحص فوري لأقوى 3 فرص الآن\n"
                 "• <code>/close BTC</code> — إغلاق صفقة يدوياً\n"
@@ -1118,7 +1276,6 @@ def enrich_whales_stage2(item):
 
 
 def get_recent_candle_peak_and_trough(base, exchange, cur_price):
-    """جلب أعلى قمة وأدنى قاع من شموع 15 دقيقة لآخر ساعة لتعويض الفاصل الزمني بين دورات GitHub Actions."""
     peak_p = cur_price
     trough_p = cur_price
     try:
@@ -1207,7 +1364,6 @@ def monitor_active_trades(state, binance_all, gate_all):
         peak_pnl_pct = ((highest_price - entry) / entry) * 100.0
         opened_ts = int(tr.get("opened_ts", now_ts))
 
-        # 1) فحص ضرب وقف الخسارة أو جني الربح المؤمّن
         if cur <= sl:
             if tr.get("tp2_hit") and pnl_pct > 0.0:
                 outcome = "WIN_WAVE_RIDER"
@@ -1233,19 +1389,16 @@ def monitor_active_trades(state, binance_all, gate_all):
             record_trade_outcome(state, tr, outcome, pnl_pct)
             continue
 
-        # 2) حساب الوقف المثالي المتدرج بناءً على أعلى قمة وصلها السعر (حتى لو حدثت بين الدورات)
         tp1_dist = tp1 - entry
         be_trigger = entry + (tp1_dist * 0.65)
         new_sl = sl
         step_msg = None
 
         if highest_price >= tp2:
-            # اختراق TP2 -> تفعيل وضع ركوب القمة المفتوح بتتبع ضيق (1.3% أسفل القمة)
             was_tp2 = tr.get("tp2_hit", False)
             tr["tp2_hit"] = True
             tr["tp1_hit"] = True
             tr["be_hit"] = True
-            # قفل 75% من أرباح القمة على الأقل أو 1.3% أسفل القمة أيهما أعلى
             lock_75_pct = format_price_smart(entry + ((highest_price - entry) * 0.75))
             tight_trail = format_price_smart(highest_price * 0.987)
             candidate_sl = max(sl, lock_75_pct, tight_trail, format_price_smart(tp1))
@@ -1266,11 +1419,9 @@ def monitor_active_trades(state, binance_all, gate_all):
                     )
 
         elif highest_price >= tp1:
-            # تحقق TP1 (أو تجاوزه بقوة مثل +9%) -> قفل 65% من أرباح القمة فوراً!
             was_tp1 = tr.get("tp1_hit", False)
             tr["tp1_hit"] = True
             tr["be_hit"] = True
-            # يضمن على الأقل نصف مسافة TP1 (مثلاً +2.3%)، وإذا اقترب من TP2 يقفل 65% من الربح المحقق!
             min_tp1_lock = format_price_smart(entry + (tp1_dist * 0.52))
             peak_65_lock = format_price_smart(entry + ((highest_price - entry) * 0.65))
             candidate_sl = max(sl, min_tp1_lock, peak_65_lock)
@@ -1292,7 +1443,6 @@ def monitor_active_trades(state, binance_all, gate_all):
                     )
 
         elif highest_price >= be_trigger and not tr.get("be_hit"):
-            # وصل السعر إلى 65% من الطريق لـ TP1 -> تأمين الصفقة على نقطة الدخول +0.3% مجاناً
             tr["be_hit"] = True
             be_sl = format_price_smart(entry * 1.003)
             if be_sl > sl:
@@ -1306,7 +1456,6 @@ def monitor_active_trades(state, binance_all, gate_all):
         if step_msg:
             updates.append(step_msg)
 
-        # 3) إغلاق الصفقات الراكدة بعد 42 ساعة
         if (now_ts - opened_ts) >= STALE_TRADE_SECONDS and not tr.get("tp1_hit"):
             outcome = "WIN_TIMEOUT" if pnl_pct > 0.2 else "TIMEOUT_FLAT"
             updates.append(
@@ -1316,7 +1465,6 @@ def monitor_active_trades(state, binance_all, gate_all):
             record_trade_outcome(state, tr, outcome, pnl_pct)
             continue
 
-        # 4) إنذار عودة بيع الحيتان
         if not tr.get("whale_warned"):
             flow = check_live_whale_flow_dual(base, exch)
             if flow and flow[0] < 30.0 and flow[1] >= 2:
@@ -1398,7 +1546,7 @@ def send_daily_scorecard_if_due(state):
     wins = sum(1 for d in todays if float(d.get("pnl_pct", 0)) > 0.0)
     net_pnl = sum(float(d.get("pnl_pct", 0)) for d in todays)
     send_telegram(
-        f"📊 <b>التقرير اليومي للقناص الهجين V19.3 ({today_str})</b>\n\n"
+        f"📊 <b>التقرير اليومي للقناص الهجين V19.5 ({today_str})</b>\n\n"
         f"• الصفقات المغلقة اليوم: <b>{len(todays)}</b>\n"
         f"• صفقات رابحة: <b>{wins}</b> ✅ | خاسرة/تعادل: <b>{len(todays) - wins}</b> 🛑\n"
         f"• نسبة النجاح: <b>{(wins / len(todays)) * 100.0:.0f}%</b>\n"
@@ -1463,7 +1611,7 @@ def select_signals_dual_ai(state, regime, candidates):
     )
 
     prompt = f"""
-أنت مدير مخاطر ومحلل فني محترف لنظام Sniper V19.3 Dual-Engine على Binance و Gate.io.
+أنت مدير مخاطر ومحلل فني محترف لنظام Sniper V19.5 Dual-Engine على Binance و Gate.io.
 المحرك النشط حالياً: {engine_desc}.
 1. اجعل `entry_high` مساوياً للسعر الحالي `price`، واجعل `entry_low` منطقة شراء منطقية أقل من `entry_high` بنسبة 0.8% إلى 1.8%.
 2. اعتمد على `suggested_sl` لوضع وقف خسارة (`sl`) بمسافة بين 2.2% و 6.5% أسفل الدخول.
@@ -1492,7 +1640,7 @@ def main():
     regime = get_market_regime()
     engine_mode = regime["engine_mode"]
 
-    log.info(f"تشغيل القناص الهجين V19.3 | المحرك النشط تلقائياً: {engine_mode}")
+    log.info(f"تشغيل القناص الهجين V19.5 | المحرك النشط تلقائياً: {engine_mode}")
     binance_all, gate_all = fetch_all_tickers()
     process_telegram_commands(state, binance_all, gate_all)
 
@@ -1500,6 +1648,7 @@ def main():
     state["loss_blacklist"] = {k: v for k, v in state.get("loss_blacklist", {}).items() if int(v) > now_ts}
 
     monitor_active_trades(state, binance_all, gate_all)
+    process_market_news(state, force_manual=False, binance_all=binance_all, gate_all=gate_all)
 
     can_trade = not (state.get("paused") or regime["flash_crash_pause"] or len(state.get("active_trades", [])) >= MAX_ACTIVE_TRADES)
     evolve_bot_mathematically(state, allow_loosen=can_trade)
@@ -1583,7 +1732,7 @@ def main():
             confirmed_candidates.append(c)
 
     log.info(
-        f"قمع الفلترة V19.3 ({engine_mode}): مسح {len(scan_batch)} -> فني 1H: {len(stage1_passed)} -> "
+        f"قمع الفلترة V19.5 ({engine_mode}): مسح {len(scan_batch)} -> فني 1H: {len(stage1_passed)} -> "
         f"حيتان (≥{req_whale:.1f}%): {len(candidates)} -> تأكيد 4H: {len(confirmed_candidates)}"
     )
 
@@ -1693,7 +1842,7 @@ def main():
         state["last_signal_created_ts"] = now_ts
         mode_txt = "🧲 محرك صيد القيعان (سوق هابط/عرضي)" if engine_mode == "DIP_HUNTER" else "🚀 محرك الزخم والاختراقات (ترند صاعد)"
         lines = [
-            f"🎯 <b>رادار القناص الهجين V19.3 (Binance + Gate.io) — أقوى ({len(valid_signals)}) فرص</b>",
+            f"🎯 <b>رادار القناص الهجين V19.5 (Binance + Gate.io) — أقوى ({len(valid_signals)}) فرص</b>",
             f"⚙️ المحرك النشط تلقائياً: <b>{mode_txt}</b> | الخوف والطمع: <b>{regime['fng_val']}</b>",
             f"₿ البيتكوين: <b>{regime['btc_price']:,.0f}$</b> (24س: {regime['btc_24h']:+.2f}% | 1س: {regime['btc_1h']:+.2f}%)",
             f"💰 رأس المال: <b>{cap:,.0f}$</b> | المخاطرة: <b>{risk_pct}%</b>\n",
@@ -1769,7 +1918,7 @@ def main():
             })
         send_telegram("\n".join(lines))
 
-    log.info(f"انتهت الدورة V19.3 ({engine_mode}) | طلبات Gemini: {GEMINI_CALL_COUNT} | إشارات مرسلة: {len(valid_signals)} | الوقت: {round(time.time() - start_t, 1)}ث")
+    log.info(f"انتهت الدورة V19.5 ({engine_mode}) | طلبات Gemini: {GEMINI_CALL_COUNT} | إشارات مرسلة: {len(valid_signals)} | الوقت: {round(time.time() - start_t, 1)}ث")
     save_state(state)
 
 
