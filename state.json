@@ -111,7 +111,7 @@
       "exchange": "Gate.io",
       "strategy": "DIP_HUNTER: Dual-Engine Adaptive Setup",
       "entry": 0.03182,
-      "highest_price": 0.03182,
+      "highest_price": 0.03188,
       "tp1": 0.03359,
       "tp2": 0.03439,
       "sl": 0.03051,
@@ -128,7 +128,8 @@
       "tp2_hit": false,
       "whale_warned": false,
       "opened_ts": 1795408219,
-      "opened_at": "2026-11-23 06:30"
+      "opened_at": "2026-11-23 06:30",
+      "missing_ticks": 0
     }
   ],
   "pending_scan": [],
