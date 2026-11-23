@@ -6,7 +6,7 @@
   "risk_pct": 1.5,
   "last_update_id": 508938815,
   "last_daily_report_date": "2026-11-22",
-  "last_gemini_alert_ts": 0,
+  "last_gemini_alert_ts": 1795449629,
   "last_signal_created_ts": 1795447821,
   "last_tuning_ts": 0,
   "last_signal_time": {
@@ -32,7 +32,7 @@
   },
   "strategy_stats": {
     "DIP_HUNTER: Dual-Engine Adaptive Setup": {
-      "wins": 2,
+      "wins": 3,
       "losses": 0
     }
   },
@@ -42,7 +42,7 @@
       "losses": 0
     },
     "Gate.io": {
-      "wins": 0,
+      "wins": 1,
       "losses": 0
     }
   },
@@ -106,40 +106,28 @@
       "entry_score": 94,
       "closed_at": "2026-11-23 01:00",
       "evaluated": true
-    }
-  ],
-  "active_trades": [
+    },
     {
       "base": "LAB",
       "exchange": "Gate.io",
       "strategy": "DIP_HUNTER: Dual-Engine Adaptive Setup",
-      "entry": 0.03182,
-      "highest_price": 0.03398,
-      "tp1": 0.03359,
-      "tp2": 0.03439,
-      "sl": 0.03322,
-      "sl_initial": 0.03051,
-      "atr_val": 0.00041429,
-      "pos_usd": 1000.0,
-      "entry_adx": 24.0,
-      "entry_mfi": 36.3,
+      "tp1_hit": true,
+      "outcome": "WIN_PROTECTED",
+      "pnl_pct": 3.93,
       "entry_rsi": 36.0,
       "entry_whale": 57.1,
       "entry_score": 76,
-      "be_hit": true,
-      "tp1_hit": true,
-      "tp2_hit": false,
-      "whale_warned": false,
-      "opened_ts": 1795408219,
-      "opened_at": "2026-11-23 06:30",
-      "missing_ticks": 0
-    },
+      "closed_at": "2026-11-23 18:00",
+      "evaluated": true
+    }
+  ],
+  "active_trades": [
     {
       "base": "WPAY",
       "exchange": "Gate.io",
       "strategy": "DIP_HUNTER: Dual-Engine Adaptive Setup",
       "entry": 0.9461,
-      "highest_price": 0.96438,
+      "highest_price": 0.96728,
       "tp1": 0.98377,
       "tp2": 1.012,
       "sl": 0.9182,
