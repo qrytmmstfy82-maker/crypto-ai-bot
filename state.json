@@ -7,7 +7,7 @@
   "last_update_id": 508938815,
   "last_daily_report_date": "2026-11-22",
   "last_gemini_alert_ts": 0,
-  "last_signal_created_ts": 1795420818,
+  "last_signal_created_ts": 1795426220,
   "last_tuning_ts": 0,
   "last_signal_time": {
     "LEVER": 1795330818,
@@ -15,7 +15,8 @@
     "SSV": 1795332616,
     "ACE": 1795374023,
     "LAB": 1795408219,
-    "WPAY": 1795420818
+    "WPAY": 1795420818,
+    "IRYS": 1795426220
   },
   "loss_blacklist": {},
   "tuning": {
@@ -156,6 +157,30 @@
       "opened_ts": 1795420818,
       "opened_at": "2026-11-23 10:00",
       "missing_ticks": 0
+    },
+    {
+      "base": "IRYS",
+      "exchange": "Gate.io",
+      "strategy": "DIP_HUNTER: Dual-Engine Adaptive Setup",
+      "entry": 0.01806,
+      "highest_price": 0.01806,
+      "tp1": 0.01925,
+      "tp2": 0.01995,
+      "sl": 0.0172,
+      "sl_initial": 0.0172,
+      "atr_val": 0.00041714,
+      "pos_usd": 1000.0,
+      "entry_adx": 24.0,
+      "entry_mfi": 26.2,
+      "entry_rsi": 36.0,
+      "entry_whale": 51.1,
+      "entry_score": 71,
+      "be_hit": false,
+      "tp1_hit": false,
+      "tp2_hit": false,
+      "whale_warned": false,
+      "opened_ts": 1795426220,
+      "opened_at": "2026-11-23 11:30"
     }
   ],
   "pending_scan": [],
