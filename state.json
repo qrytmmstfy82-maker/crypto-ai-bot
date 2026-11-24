@@ -11,8 +11,9 @@
   "last_signal_created_ts": 1795476619,
   "last_tuning_ts": 0,
   "seen_news_links": [
-    "https://cryptoslate.com/inkling-2-mini-got-20-questions-right-but-failed-4-out-of-5-tests-that-required-deeper-thinking/",
-    "https://decrypt.co/383851/chinas-zai-new-ai-model-glm-think-like-four-times-size"
+    "https://cointelegraph.com/news/cftc-staff-say-exchanges-can-count-bitcoin-toward-operating-reserves?utm_source=rss_feed&utm_medium=rss&utm_campaign=rss_partner_inbound",
+    "https://decrypt.co/383851/chinas-zai-new-ai-model-glm-think-like-four-times-size",
+    "https://cryptoslate.com/inkling-2-mini-got-20-questions-right-but-failed-4-out-of-5-tests-that-required-deeper-thinking/"
   ],
   "last_signal_time": {
     "LEVER": 1795330818,
@@ -188,7 +189,7 @@
       "exchange": "Binance",
       "strategy": "DIP_HUNTER: Dual-Engine Adaptive Setup",
       "entry": 0.00497,
-      "highest_price": 0.00497,
+      "highest_price": 0.005,
       "tp1": 0.005321,
       "tp2": 0.0056161,
       "sl": 0.00471,
@@ -205,14 +206,15 @@
       "tp2_hit": false,
       "whale_warned": false,
       "opened_ts": 1795476619,
-      "opened_at": "2026-11-24 01:30"
+      "opened_at": "2026-11-24 01:30",
+      "missing_ticks": 0
     },
     {
       "base": "CFG",
       "exchange": "Binance",
       "strategy": "DIP_HUNTER: Dual-Engine Adaptive Setup",
       "entry": 0.0487,
-      "highest_price": 0.0487,
+      "highest_price": 0.0489,
       "tp1": 0.05235,
       "tp2": 0.05503,
       "sl": 0.046,
@@ -229,7 +231,8 @@
       "tp2_hit": false,
       "whale_warned": false,
       "opened_ts": 1795476619,
-      "opened_at": "2026-11-24 01:30"
+      "opened_at": "2026-11-24 01:30",
+      "missing_ticks": 0
     }
   ],
   "pending_scan": [],
