@@ -8,7 +8,7 @@
   "last_update_id": 508938816,
   "last_daily_report_date": "2026-11-23",
   "last_gemini_alert_ts": 1795449629,
-  "last_signal_created_ts": 1795476619,
+  "last_signal_created_ts": 1795494618,
   "last_tuning_ts": 0,
   "seen_news_links": [
     "https://cryptoslate.com/aaves-usdc-loans-surge-36-to-2-6-billion-as-liquid-collateral-share-plunges/",
@@ -32,7 +32,8 @@
     "IRYS": 1795426220,
     "GENIUS": 1795465821,
     "SAHARA": 1795476619,
-    "CFG": 1795476619
+    "CFG": 1795476619,
+    "CT": 1795494618
   },
   "loss_blacklist": {
     "IRYS": 1795543219
@@ -228,6 +229,30 @@
       "opened_ts": 1795476619,
       "opened_at": "2026-11-24 01:30",
       "missing_ticks": 0
+    },
+    {
+      "base": "CT",
+      "exchange": "Gate.io",
+      "strategy": "DIP_HUNTER: Dual-Engine Adaptive Setup",
+      "entry": 0.11915,
+      "highest_price": 0.11915,
+      "tp1": 0.12705,
+      "tp2": 0.1306,
+      "sl": 0.1133,
+      "sl_initial": 0.1133,
+      "atr_val": 0.00262214,
+      "pos_usd": 1000.0,
+      "entry_adx": 24.0,
+      "entry_mfi": 37.7,
+      "entry_rsi": 32.2,
+      "entry_whale": 67.3,
+      "entry_score": 82,
+      "be_hit": false,
+      "tp1_hit": false,
+      "tp2_hit": false,
+      "whale_warned": false,
+      "opened_ts": 1795494618,
+      "opened_at": "2026-11-24 06:30"
     }
   ],
   "pending_scan": [],
