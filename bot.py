@@ -82,6 +82,18 @@ STABLE_BASES = {
 }
 LEVERAGED_SUFFIXES = ("UP", "DOWN", "BULL", "BEAR", "3L", "3S", "5L", "5S")
 
+# قائمة حظر للعملات المرتبطة بالقمار والمراهنات ومحتوى البالغين/الدعارة والخمور والمخدرات
+ETHICAL_BLOCKED_BASES = {
+    "FUN", "WIN", "DICE", "BET", "RLB", "ROLLBIT", "BETS", "AZUR", "SX", "DG",
+    "TABOO", "PORN", "XXX", "CUMMIES", "NSFW", "TIT", "SEXY", "SPANK", "INTIMATE",
+    "BEER", "WINE", "VODKA", "RUM", "WEED", "POT", "CBD", "THC", "CANNABIS", "HEMP",
+    "DOPE", "HIGH", "BONG", "420"
+}
+ETHICAL_BLOCKED_SUBSTRINGS = (
+    "PORN", "XXX", "SEXY", "NSFW", "TABOO", "BET", "CASINO", "DICE", "POKER",
+    "SLOT", "GAMBL", "LOTTO", "BEER", "WINE", "WEED", "CANNAB", "VODKA"
+)
+
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
 log = logging.getLogger("SniperV19")
 
@@ -89,7 +101,7 @@ SESSION = requests.Session()
 SESSION.trust_env = False
 SESSION.mount("https://", HTTPAdapter(pool_connections=50, pool_maxsize=50, max_retries=2))
 SESSION.mount("http://", HTTPAdapter(pool_connections=10, pool_maxsize=10, max_retries=2))
-SESSION.headers.update({"User-Agent": "SniperV19DualEngine/1.6"})
+SESSION.headers.update({"User-Agent": "SniperV19DualEngine/1.7"})
 GEMINI_CALL_COUNT = 0
 
 
@@ -125,7 +137,7 @@ def default_state():
         "strategy_stats": {},
         "exchange_stats": {"Binance": {"wins": 0, "losses": 0}, "Gate.io": {"wins": 0, "losses": 0}},
         "learning_log": [
-            "ترقية النظام إلى Sniper V19.6: ربط الأخبار الصاعدة للعملات بالتحليل الفني والحيتان لإصدار صفقات مبنية على الخبر."
+            "ترقية النظام إلى Sniper V19.7: تفعيل الفلتر الأخلاقي والشرعي المزدوج لاستبعاد القمار والخمور ومحتوى البالغين والربا."
         ],
         "past_decisions": [],
         "active_trades": [],
@@ -218,7 +230,7 @@ def build_stats_report(state):
 
     if not closed_rows:
         return (
-            "📊 <b>إحصائيات الأداء (Sniper V19.6 Dual-Engine)</b>\n\n"
+            "📊 <b>إحصائيات الأداء (Sniper V19.7 Dual-Engine)</b>\n\n"
             "لا توجد صفقات مغلقة مسجّلة حتى الآن.\n"
             f"• الصفقات المفتوحة حالياً: <b>{len(state.get('active_trades', []))}</b>"
         )
@@ -266,7 +278,7 @@ def build_stats_report(state):
         st_lines.append(f"• <b>{html.escape(st)}:</b> {d['w']}W/{d['l']}L ({wr_st:.0f}%) | <b>{d['pnl']:+.2f}%</b>")
 
     return (
-        f"📊 <b>التقرير الإحصائي الشامل — Sniper V19.6 Dual-Engine</b>\n\n"
+        f"📊 <b>التقرير الإحصائي الشامل — Sniper V19.7 Dual-Engine</b>\n\n"
         f"• إجمالي الصفقات المغلقة: <b>{total}</b> (ربح: <b>{len(wins)}</b> ✅ | خسارة: <b>{len(losses)}</b> 🛑 | تعادل: <b>{evens}</b>)\n"
         f"• نسبة النجاح الصافية: <b>{win_rate:.1f}%</b>\n"
         f"• صافي الحركة السعرية التراكمي: <b>{net_pnl:+.2f}%</b>\n"
@@ -351,7 +363,9 @@ def fetch_crypto_news(max_age_minutes=45):
 
 
 def inspect_news_coin_technicals(base, b_info, g_info, funding_map):
-    """فحص فني وسيولة مخصص لعملة ورد عليها خبر صاعد للتأكد من صلاحيتها للدخول وعدم تضخمها."""
+    if not is_valid_base(base):
+        return None, "العملة مستبعدة بالفلتر الأخلاقي/الشرعي"
+
     vols, names = [], []
     if b_info and b_info["vol_usd"] >= MIN_VOLUME_USD:
         vols.append(("Binance", b_info["vol_usd"], b_info))
@@ -435,7 +449,6 @@ def inspect_news_coin_technicals(base, b_info, g_info, funding_map):
 
 
 def process_news_driven_trades(state, force_manual=False, binance_all=None, gate_all=None, regime=None, funding_map=None):
-    """رصد الأخبار الإيجابية على العملات -> الدخول لتحليل العملة -> فتح وإرسال صفقة مربوطة بالخبر."""
     if not force_manual and not state.get("news_enabled", True):
         return
 
@@ -450,11 +463,14 @@ def process_news_driven_trades(state, force_manual=False, binance_all=None, gate
 
     active_coins = [t["base"] for t in state.get("active_trades", [])]
     prompt = f"""
-أنت محلل أخبار ومحفزات التداول لنظام Sniper V19.6.
+أنت محلل أخبار ومحفزات التداول لنظام Sniper V19.7.
 العملات المفتوحة حالياً في محفظة المستخدم: {active_coins if active_coins else "لا يوجد"}.
 
+قواعد الفلتر الأخلاقي والشرعي الصارم (إلزامي):
+- استبعد فوراً أي عملة أو خبر يرتبط بـ: القمار والمراهنات (Gambling/Betting/Casino)، الدعارة أو محتوى البالغين (Adult/NSFW)، الخمور والمخدرات (Alcohol/Cannabis)، أو المنصات الربوية الصرفة للإقراض بفائدة (Lending/Borrowing).
+
 المطلوب بدقة:
-1. استخرج **فقط** الأخبار الإيجابية/الصاعدة (`bullish_coin_news`) التي تخص **عملة رقمية محددة** (ليست البيتكوين العام) والتي قد تدفع سعر هذه العملة للارتفاع (مثل: إدراج على منصة، شراكة كبرى، حرق عملات، إعادة شراء Buyback، إطلاق شبكة، اعتماد مؤسسي، أو ترقية مهمة).
+1. استخرج **فقط** الأخبار الإيجابية/الصاعدة (`bullish_coin_news`) التي تخص **عملة رقمية محددة ومباحة النشاط** (ليست البيتكوين العام) والتي قد تدفع سعر هذه العملة للارتفاع (مثل: إدراج على منصة، شراكة تقنية، حرق عملات، إعادة شراء Buyback، إطلاق شبكة، أو ترقية مهمة).
 2. استخرج `portfolio_warnings` **فقط** إذا كان هناك خبر سلبي خطير يخص إحدى العملات المفتوحة حالياً في محفظة المستخدم ({active_coins}).
 3. تجاهل أي أخبار عامة أو مقالات رأي أو أخبار لا تؤدي لرفع عملة.
 
@@ -490,7 +506,6 @@ def process_news_driven_trades(state, force_manual=False, binance_all=None, gate
     if not isinstance(res, dict):
         return
 
-    # 1) تنبيهات حماية الصفقات المفتوحة فقط إن وجد خطر
     warnings = res.get("portfolio_warnings") or []
     for w in warnings:
         sym = str(w.get("coin_symbol", "")).upper().strip()
@@ -501,11 +516,10 @@ def process_news_driven_trades(state, force_manual=False, binance_all=None, gate
                 f"• المصدر: <a href=\"{html.escape(str(w.get('link', '')))}\">{html.escape(str(w.get('source', 'المصدر')))}</a>"
             )
 
-    # 2) معالجة الأخبار الصاعدة على العملات وتحليل العملة فنياً لإصدار صفقة
     bullish_items = res.get("bullish_coin_news") or []
     if not bullish_items:
         if force_manual:
-            send_telegram("📰 <b>رادار أخبار العملات:</b> تم فحص آخر الأخبار ولا يوجد حالياً خبر محفّز لرفع عملة معينة.")
+            send_telegram("📰 <b>رادار أخبار العملات:</b> تم فحص آخر الأخبار ولا يوجد حالياً خبر محفّز لرفع عملة مباحة النشاط.")
         return
 
     now_ts = int(time.time())
@@ -523,7 +537,7 @@ def process_news_driven_trades(state, force_manual=False, binance_all=None, gate
     analyzed_reports = []
     for item in bullish_items[:4]:
         sym = str(item.get("coin_symbol", "")).upper().replace("/USDT", "").replace("USDT", "").strip()
-        if not sym or sym in ("BTC", "USDT", "USDC"):
+        if not sym or sym in ("BTC", "USDT", "USDC") or not is_valid_base(sym):
             continue
         headline_ar = str(item.get("headline_ar", "")).strip()
         catalyst = str(item.get("catalyst_type", "خبر صاعد")).strip()
@@ -543,16 +557,18 @@ def process_news_driven_trades(state, force_manual=False, binance_all=None, gate
             )
             continue
 
-        # طلب خطة صفقة من Gemini بناءً على الخبر + التحليل الفني للعملة
         clean_tech = {k: v for k, v in tech_data.items() if k != "atr_val"}
         trade_prompt = f"""
-أنت قناص صفقات محترف في نظام Sniper V19.6.
+أنت قناص صفقات محترف في نظام Sniper V19.7.
 ورد خبر إيجابي محفّز لصعود عملة **{sym}**: "{headline_ar}" (النوع: {catalyst}).
 وقمنا بتحليل العملة فنياً ولحظياً وهذه بياناتها الحية:
 {json.dumps(clean_tech, ensure_ascii=False)}
 
-قرر هل تصلح العملة للدخول في صفقة الآن:
-- إذا كانت البيانات جيدة للدخول، أعط `approve: true` مع `confidence` من 8 إلى 10، وحدد `entry_high` مساوياً لـ `price`، و`entry_low` أقل بـ 0.8% إلى 1.5%، و`sl` أسفل الدخول بـ 2.5% إلى 6.0%، و`tp1` بعائد للمخاطرة ≥ 1.4، و`tp2` لركوب الموجة.
+أولاً — الفلتر الأخلاقي والشرعي الصارم:
+- تحقق من نشاط مشروع عملة **{sym}** الأساسي: إذا كان المشروع يقوم على القمار/المراهنات، محتوى البالغين/الدعارة، الخمور/المخدرات، أو الإقراض الربوي الصرف، ارفضها فوراً (`approve: false`) واكتب السبب في `reject_reason`.
+
+ثانياً — قرار الدخول الفني:
+- إذا كان المشروع مباحاً وكانت البيانات جيدة للدخول، أعط `approve: true` مع `confidence` من 8 إلى 10، وحدد `entry_high` مساوياً لـ `price`، و`entry_low` أقل بـ 0.8% إلى 1.5%، و`sl` أسفل الدخول بـ 2.5% إلى 6.0%، و`tp1` بعائد للمخاطرة ≥ 1.4، و`tp2` لركوب الموجة.
 - إذا كانت العملة غير مناسبة حالياً، أعط `approve: false` واذكر السبب في `reject_reason`.
 
 أرجع JSON بهذه البنية فقط:
@@ -785,7 +801,7 @@ def process_telegram_commands(state, binance_all=None, gate_all=None, regime=Non
             send_telegram("⏸️ <b>تم إيقاف الإشارات الجديدة مؤقتاً.</b>\nسيستمر البوت في مراقبة الصفقات المفتوحة وتأمين الأرباح. أرسل /resume للاستئناف.")
         elif cmd == "/resume":
             state["paused"] = False
-            send_telegram("▶️ <b>تم استئناف عمل القناص الهجين V19.6 بالكامل.</b>")
+            send_telegram("▶️ <b>تم استئناف عمل القناص الهجين V19.7 بالكامل.</b>")
         elif cmd == "/scan":
             state["force_scan_report"] = True
             send_telegram("🔎 <b>تم استلام طلب الفحص الفوري!</b>\nسيتم فحص العملات النشطة بالمحرك المناسب وإرسال أقوى 3 فرص الآن.")
@@ -877,8 +893,9 @@ def process_telegram_commands(state, binance_all=None, gate_all=None, regime=Non
             learn_txt = "\n".join([f"• {html.escape(r)}" for r in state.get("learning_log", [])[-3:]]) or "لم يبدأ التعديل بعد."
             news_status = "مفعّل 🟢 (يحلل العملة ويفتح صفقة عند وجود فرصة)" if state.get("news_enabled", True) else "متوقف 🔕"
             send_telegram(
-                f"⚡ <b>حالة القناص الهجين — Sniper V19.6 Dual-Engine</b>\n"
+                f"⚡ <b>حالة القناص الهجين — Sniper V19.7 Dual-Engine</b>\n"
                 f"• الحالة: {'⏸️ متوقف مؤقتاً' if state.get('paused') else '🟢 نشط (قفل الأرباح + رصد القمم + قناص الأخبار)'}\n"
+                f"• الفلتر الأخلاقي والشرعي: <b>مفعّل 🛡️ (يستبعد القمار والدعارة والخمور والربا)</b>\n"
                 f"• قناص أخبار العملات: <b>{news_status}</b>\n"
                 f"• رأس المال: <b>{state.get('capital_usd', DEFAULT_CAPITAL_USD):,.0f}$</b> | المخاطرة: <b>{state.get('risk_pct', RISK_PER_TRADE_PCT)}%</b>\n"
                 f"• الصفقات المفتوحة: <b>{len(active)}</b> (سيولة محجوزة: <b>{total_alloc:,.0f}$</b>)\n"
@@ -890,7 +907,7 @@ def process_telegram_commands(state, binance_all=None, gate_all=None, regime=Non
             )
         elif cmd == "/help":
             send_telegram(
-                "🤖 <b>أوامر التحكم في القناص الهجين V19.6:</b>\n\n"
+                "🤖 <b>أوامر التحكم في القناص الهجين V19.7:</b>\n\n"
                 "• <code>/status</code> — حالة البوت ومعايير المحركين\n"
                 "• <code>/trades</code> — عرض الصفقات المفتوحة وأرباحها الحية\n"
                 "• <code>/news</code> — فحص أخبار العملات الصاعدة وتحليلها الآن\n"
@@ -965,7 +982,9 @@ def get_market_regime():
 
 
 def is_valid_base(base):
-    if not base or base in STABLE_BASES:
+    if not base or base in STABLE_BASES or base in ETHICAL_BLOCKED_BASES:
+        return False
+    if any(sub in base for sub in ETHICAL_BLOCKED_SUBSTRINGS):
         return False
     return not any(base.endswith(suf) and len(base) > len(suf) + 1 for suf in LEVERAGED_SUFFIXES)
 
@@ -1785,7 +1804,7 @@ def send_daily_scorecard_if_due(state):
     wins = sum(1 for d in todays if float(d.get("pnl_pct", 0)) > 0.0)
     net_pnl = sum(float(d.get("pnl_pct", 0)) for d in todays)
     send_telegram(
-        f"📊 <b>التقرير اليومي للقناص الهجين V19.6 ({today_str})</b>\n\n"
+        f"📊 <b>التقرير اليومي للقناص الهجين V19.7 ({today_str})</b>\n\n"
         f"• الصفقات المغلقة اليوم: <b>{len(todays)}</b>\n"
         f"• صفقات رابحة: <b>{wins}</b> ✅ | خاسرة/تعادل: <b>{len(todays) - wins}</b> 🛑\n"
         f"• نسبة النجاح: <b>{(wins / len(todays)) * 100.0:.0f}%</b>\n"
@@ -1850,12 +1869,17 @@ def select_signals_dual_ai(state, regime, candidates):
     )
 
     prompt = f"""
-أنت مدير مخاطر ومحلل فني محترف لنظام Sniper V19.6 Dual-Engine على Binance و Gate.io.
+أنت مدير مخاطر ومحلل فني محترف لنظام Sniper V19.7 Dual-Engine على Binance و Gate.io.
 المحرك النشط حالياً: {engine_desc}.
+
+أولاً — الفلتر الأخلاقي والشرعي الإلزامي (لا يُستثنى منه أي عملة):
+- استبعد تماماً ولا تُرجع أي عملة يقوم مشروعها الأساسي على: القمار والمراهنات (Gambling/Betting/Casino)، الدعارة أو محتوى البالغين (Adult/NSFW)، الخمور والمخدرات (Alcohol/Cannabis)، أو المنصات الربوية الصرفة للإقراض بفائدة (Lending/Borrowing Protocols).
+
+ثانياً — قواعد خطة الصفقة:
 1. اجعل `entry_high` مساوياً للسعر الحالي `price`، واجعل `entry_low` منطقة شراء منطقية أقل من `entry_high` بنسبة 0.8% إلى 1.8%.
 2. اعتمد على `suggested_sl` لوضع وقف خسارة (`sl`) بمسافة بين 2.2% و 6.5% أسفل الدخول.
 3. اجعل `tp1` هدف تأمين سريع بعائد للمخاطرة لا يقل عن {tuning['min_rr_ratio']}، واجعل `tp2` بداية انطلاق الموجة المفتوحة (النظام يكمّل بعد TP2 بوقف متحرك وقفل أرباح متدرج).
-4. أعط الفرص القوية فعلاً تقييماً من 8 إلى 10، واكتب `whale_read` و `tech_read` بلغة عربية مالية واضحة دون ذكر أي أسماء متغيرات برمجية بالإنجليزية.
+4. أعط الفرص القوية فعلاً والمباحة النشاط تقييماً من 8 إلى 10، واكتب `whale_read` و `tech_read` بلغة عربية مالية واضحة دون ذكر أي أسماء متغيرات برمجية بالإنجليزية.
 
 حالة السوق: BTC {regime['btc_price']}$ (24س: {regime['btc_24h']:+.2f}% | 1س: {regime['btc_1h']:+.2f}% | 4H صاعد: {regime['btc_4h_bullish']}) | الخوف والطمع: {regime['fng_val']}
 الفرص المرشحة: {json.dumps(clean_candidates, ensure_ascii=False)}
@@ -1879,7 +1903,7 @@ def main():
     regime = get_market_regime()
     engine_mode = regime["engine_mode"]
 
-    log.info(f"تشغيل القناص الهجين V19.6 | المحرك النشط تلقائياً: {engine_mode}")
+    log.info(f"تشغيل القناص الهجين V19.7 | المحرك النشط تلقائياً: {engine_mode}")
     binance_all, gate_all = fetch_all_tickers()
     funding_map = fetch_funding_rates_map()
     process_telegram_commands(state, binance_all, gate_all, regime, funding_map)
@@ -1970,7 +1994,7 @@ def main():
             confirmed_candidates.append(c)
 
     log.info(
-        f"قمع الفلترة V19.6 ({engine_mode}): مسح {len(scan_batch)} -> فني 1H: {len(stage1_passed)} -> "
+        f"قمع الفلترة V19.7 ({engine_mode}): مسح {len(scan_batch)} -> فني 1H: {len(stage1_passed)} -> "
         f"حيتان (≥{req_whale:.1f}%): {len(candidates)} -> تأكيد 4H: {len(confirmed_candidates)}"
     )
 
@@ -2011,7 +2035,7 @@ def main():
     for sig in signals:
         base = str(sig.get("base", "")).upper().strip()
         conf = int(sig.get("confidence", 0))
-        if base not in cand_map:
+        if base not in cand_map or not is_valid_base(base):
             continue
         if conf < min_conf:
             log.info(f"استبعاد {base} من Gemini: القناعة {conf}/10 أقل من {min_conf}.")
@@ -2080,7 +2104,7 @@ def main():
         state["last_signal_created_ts"] = now_ts
         mode_txt = "🧲 محرك صيد القيعان (سوق هابط/عرضي)" if engine_mode == "DIP_HUNTER" else "🚀 محرك الزخم والاختراقات (ترند صاعد)"
         lines = [
-            f"🎯 <b>رادار القناص الهجين V19.6 (Binance + Gate.io) — أقوى ({len(valid_signals)}) فرص</b>",
+            f"🎯 <b>رادار القناص الهجين V19.7 (Binance + Gate.io) — أقوى ({len(valid_signals)}) فرص</b>",
             f"⚙️ المحرك النشط تلقائياً: <b>{mode_txt}</b> | الخوف والطمع: <b>{regime['fng_val']}</b>",
             f"₿ البيتكوين: <b>{regime['btc_price']:,.0f}$</b> (24س: {regime['btc_24h']:+.2f}% | 1س: {regime['btc_1h']:+.2f}%)",
             f"💰 رأس المال: <b>{cap:,.0f}$</b> | المخاطرة: <b>{risk_pct}%</b>\n",
@@ -2156,7 +2180,7 @@ def main():
             })
         send_telegram("\n".join(lines))
 
-    log.info(f"انتهت الدورة V19.6 ({engine_mode}) | طلبات Gemini: {GEMINI_CALL_COUNT} | إشارات مرسلة: {len(valid_signals)} | الوقت: {round(time.time() - start_t, 1)}ث")
+    log.info(f"انتهت الدورة V19.7 ({engine_mode}) | طلبات Gemini: {GEMINI_CALL_COUNT} | إشارات مرسلة: {len(valid_signals)} | الوقت: {round(time.time() - start_t, 1)}ث")
     save_state(state)
 
 
