@@ -252,7 +252,8 @@
       "tp2_hit": false,
       "whale_warned": false,
       "opened_ts": 1795494618,
-      "opened_at": "2026-11-24 06:30"
+      "opened_at": "2026-11-24 06:30",
+      "missing_ticks": 0
     }
   ],
   "pending_scan": [],
