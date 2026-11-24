@@ -11,6 +11,8 @@
   "last_signal_created_ts": 1795476619,
   "last_tuning_ts": 0,
   "seen_news_links": [
+    "https://www.coindesk.com/policy/2026/11/23/u-s-cftc-sets-policies-on-event-contract-data-using-crypto-to-check-financial-boxes",
+    "https://www.newsbtc.com/news/solana/solana-price-prediction-2030/",
     "https://cointelegraph.com/news/cftc-staff-say-exchanges-can-count-bitcoin-toward-operating-reserves?utm_source=rss_feed&utm_medium=rss&utm_campaign=rss_partner_inbound",
     "https://decrypt.co/383851/chinas-zai-new-ai-model-glm-think-like-four-times-size",
     "https://cryptoslate.com/inkling-2-mini-got-20-questions-right-but-failed-4-out-of-5-tests-that-required-deeper-thinking/"
@@ -189,7 +191,7 @@
       "exchange": "Binance",
       "strategy": "DIP_HUNTER: Dual-Engine Adaptive Setup",
       "entry": 0.00497,
-      "highest_price": 0.005,
+      "highest_price": 0.00505,
       "tp1": 0.005321,
       "tp2": 0.0056161,
       "sl": 0.00471,
