@@ -11,13 +11,14 @@
   "last_signal_created_ts": 1795476619,
   "last_tuning_ts": 0,
   "seen_news_links": [
+    "https://cryptoslate.com/aaves-usdc-loans-surge-36-to-2-6-billion-as-liquid-collateral-share-plunges/",
     "https://cointelegraph.com/news/cftc-staff-say-exchanges-can-count-bitcoin-toward-operating-reserves?utm_source=rss_feed&utm_medium=rss&utm_campaign=rss_partner_inbound",
     "https://cryptoslate.com/xrp-borrowers-face-a-207500-tipping-point-as-one-vault-dominates-an-8-million-market/",
-    "https://www.coindesk.com/policy/2026/11/23/u-s-cftc-sets-policies-on-event-contract-data-using-crypto-to-check-financial-boxes",
     "https://cryptoslate.com/inkling-2-mini-got-20-questions-right-but-failed-4-out-of-5-tests-that-required-deeper-thinking/",
-    "https://cointelegraph.com/news/ethereum-foundation-doubles-protocol-security-team-amid-ai-quantum-overhaul?utm_source=rss_feed&utm_medium=rss&utm_campaign=rss_partner_inbound",
     "https://www.newsbtc.com/news/solana/solana-price-prediction-2030/",
-    "https://decrypt.co/383851/chinas-zai-new-ai-model-glm-think-like-four-times-size"
+    "https://decrypt.co/383851/chinas-zai-new-ai-model-glm-think-like-four-times-size",
+    "https://cointelegraph.com/news/ethereum-foundation-doubles-protocol-security-team-amid-ai-quantum-overhaul?utm_source=rss_feed&utm_medium=rss&utm_campaign=rss_partner_inbound",
+    "https://www.coindesk.com/policy/2026/11/23/u-s-cftc-sets-policies-on-event-contract-data-using-crypto-to-check-financial-boxes"
   ],
   "last_signal_time": {
     "LEVER": 1795330818,
@@ -47,13 +48,13 @@
   },
   "strategy_stats": {
     "DIP_HUNTER: Dual-Engine Adaptive Setup": {
-      "wins": 4,
+      "wins": 5,
       "losses": 1
     }
   },
   "exchange_stats": {
     "Binance": {
-      "wins": 2,
+      "wins": 3,
       "losses": 0
     },
     "Gate.io": {
@@ -160,6 +161,19 @@
       "entry_score": 68,
       "closed_at": "2026-11-24 00:00",
       "evaluated": true
+    },
+    {
+      "base": "SAHARA",
+      "exchange": "Binance",
+      "strategy": "DIP_HUNTER: Dual-Engine Adaptive Setup",
+      "tp1_hit": true,
+      "outcome": "WIN_WAVE_RIDER",
+      "pnl_pct": 10.26,
+      "entry_rsi": 34.3,
+      "entry_whale": 65.7,
+      "entry_score": 71,
+      "closed_at": "2026-11-24 04:30",
+      "evaluated": true
     }
   ],
   "active_trades": [
@@ -186,31 +200,6 @@
       "whale_warned": false,
       "opened_ts": 1795465821,
       "opened_at": "2026-11-23 22:30",
-      "missing_ticks": 0
-    },
-    {
-      "base": "SAHARA",
-      "exchange": "Binance",
-      "strategy": "DIP_HUNTER: Dual-Engine Adaptive Setup",
-      "entry": 0.00497,
-      "highest_price": 0.00595,
-      "tp1": 0.005321,
-      "tp2": 0.0056161,
-      "sl": 0.0058727,
-      "sl_initial": 0.00471,
-      "atr_val": 8.714e-05,
-      "pos_usd": 1000.0,
-      "entry_adx": 24.0,
-      "entry_mfi": 50.4,
-      "entry_rsi": 34.3,
-      "entry_whale": 65.7,
-      "entry_score": 71,
-      "be_hit": true,
-      "tp1_hit": true,
-      "tp2_hit": true,
-      "whale_warned": false,
-      "opened_ts": 1795476619,
-      "opened_at": "2026-11-24 01:30",
       "missing_ticks": 0
     },
     {
