@@ -317,7 +317,7 @@
       "exchange": "Binance",
       "strategy": "DIP_HUNTER: Dual-Engine Adaptive Setup (Dip Hunter)",
       "entry": 126.82,
-      "highest_price": 126.91,
+      "highest_price": 127.0,
       "tp1": 132.67,
       "tp2": 138.0,
       "sl": 122.49,
