@@ -197,6 +197,24 @@
       "project_summary_ar": "منصة اقتصادية تدمج بين البشر والوكلاء الأذكياء في مجالات الألعاب الإيقاعية وإنتاج الموسيقى عبر البلوكشين.",
       "reason_ar": "المشروع يركز على تقنيات الذكاء الاصطناعي والخدمات التقنية والألعاب، ولا يظهر فيه أي نشاط مرتبط بالقمار أو الربا أو المحرمات.",
       "ts": 1795635032
+    },
+    "AVGOB": {
+      "allowed": true,
+      "verdict": "HALAL",
+      "project_name": "Broadcom (bStocks Tokenized Stock)",
+      "sector_ar": "Tokenized Assets, BNB Chain Ecosystem",
+      "project_summary_ar": "مشروع Broadcom (bStocks Tokenized Stock) (Tokenized Assets, BNB Chain Ecosystem)",
+      "reason_ar": "اجتازت الفحص التلقائي لبيانات وتصنيفات CoinGecko",
+      "ts": 1795636822
+    },
+    "SNDKB": {
+      "allowed": true,
+      "verdict": "HALAL",
+      "project_name": "SanDisk (bStocks Tokenized Stock)",
+      "sector_ar": "Tokenized Assets, BNB Chain Ecosystem",
+      "project_summary_ar": "مشروع SanDisk (bStocks Tokenized Stock) (Tokenized Assets, BNB Chain Ecosystem)",
+      "reason_ar": "اجتازت الفحص التلقائي لبيانات وتصنيفات CoinGecko",
+      "ts": 1795636828
     }
   },
   "tuning": {
@@ -456,10 +474,10 @@
       "exchange": "Gate.io",
       "strategy": "DIP_HUNTER: Dual-Engine Adaptive Setup",
       "entry": 0.06288,
-      "highest_price": 0.0647,
+      "highest_price": 0.06519,
       "tp1": 0.06609,
       "tp2": 0.06753,
-      "sl": 0.06059,
+      "sl": 0.06307,
       "sl_initial": 0.06059,
       "atr_val": 0.00110286,
       "pos_usd": 1000.0,
@@ -468,7 +486,7 @@
       "entry_rsi": 23.8,
       "entry_whale": 68.5,
       "entry_score": 79,
-      "be_hit": false,
+      "be_hit": true,
       "tp1_hit": false,
       "tp2_hit": false,
       "whale_warned": false,
@@ -508,7 +526,7 @@
       "exchange": "Binance",
       "strategy": "DIP_HUNTER: Dual-Engine Adaptive Setup",
       "entry": 71.26,
-      "highest_price": 73.21,
+      "highest_price": 73.6,
       "tp1": 76.95,
       "tp2": 79.5105,
       "sl": 67.2,
