@@ -353,7 +353,7 @@
       "exchange": "Binance",
       "strategy": "DIP_HUNTER: Dual-Engine Adaptive Setup",
       "entry": 0.03397,
-      "highest_price": 0.03397,
+      "highest_price": 0.0341,
       "tp1": 0.03528,
       "tp2": 0.03587,
       "sl": 0.033,
@@ -370,7 +370,8 @@
       "tp2_hit": false,
       "whale_warned": false,
       "opened_ts": 1795575620,
-      "opened_at": "2026-11-25 05:00"
+      "opened_at": "2026-11-25 05:00",
+      "missing_ticks": 0
     }
   ],
   "pending_scan": [],
