@@ -5,11 +5,11 @@
   "force_scan_report": false,
   "capital_usd": 5000.0,
   "risk_pct": 1.5,
-  "last_update_id": 508938820,
+  "last_update_id": 508938821,
   "last_daily_report_date": "2026-11-24",
   "last_gemini_alert_ts": 1795584660,
   "last_signal_created_ts": 1795579218,
-  "last_tuning_ts": 0,
+  "last_tuning_ts": 1795591819,
   "seen_news_links": [
     "https://www.coindesk.com/policy/2026/11/24/u-s-seeks-usd1-1-billion-seized-in-binance-hack-as-north-korean-funds-keep-moving",
     "https://decrypt.co/383860/gta-6-pc-ports-nuked-just-days-before-devs-expected-it-to-be-playable",
@@ -132,9 +132,9 @@
     "MANTA": 1795665618
   },
   "tuning": {
-    "min_whale_buy_normal": 52.5,
+    "min_whale_buy_normal": 53.5,
     "min_whale_buy_defensive": 55.0,
-    "max_rsi_dip": 34.0,
+    "max_rsi_dip": 32.5,
     "max_bb_pos_dip": 20.0,
     "max_rsi_mom": 63.0,
     "min_adx_mom": 19.0,
@@ -146,12 +146,16 @@
     "DIP_HUNTER: Dual-Engine Adaptive Setup": {
       "wins": 6,
       "losses": 4
+    },
+    "DIP_HUNTER: Dual-Engine Adaptive Setup (Dip Hunter)": {
+      "wins": 0,
+      "losses": 1
     }
   },
   "exchange_stats": {
     "Binance": {
       "wins": 3,
-      "losses": 3
+      "losses": 4
     },
     "Gate.io": {
       "wins": 3,
@@ -165,7 +169,8 @@
     "معايرة هدوء السوق (6س): RSI القاع 34.0→35.0 | الحيتان 52.5%→52.0%",
     "معايرة هدوء السوق (6س): RSI القاع 35.0→36.0 | الحيتان 52.0%→51.5%",
     "معايرة هدوء السوق (6س): RSI القاع 36.0→37.0 | الحيتان 51.5%→51.0%",
-    "معايرة هدوء السوق (6س): RSI القاع 37.0→38.0 | الحيتان 51.0%→50.5%"
+    "معايرة هدوء السوق (6س): RSI القاع 37.0→38.0 | الحيتان 51.0%→50.5%",
+    "نسبة النجاح (55% من 11 صفقات) ← تعديل تلقائي: RSI القاع 34.0→32.5 | حيتان 52.5%→53.5%"
   ],
   "past_decisions": [
     {
@@ -323,34 +328,22 @@
       "entry_score": 79,
       "closed_at": "2026-11-25 06:00",
       "evaluated": true
-    }
-  ],
-  "active_trades": [
+    },
     {
       "base": "SPCXB",
       "exchange": "Binance",
       "strategy": "DIP_HUNTER: Dual-Engine Adaptive Setup (Dip Hunter)",
-      "entry": 126.82,
-      "highest_price": 127.0,
-      "tp1": 132.67,
-      "tp2": 138.0,
-      "sl": 122.49,
-      "sl_initial": 122.49,
-      "atr_val": 1.64142857,
-      "pos_usd": 1000.0,
-      "entry_adx": 24.0,
-      "entry_mfi": 15.7,
+      "tp1_hit": false,
+      "outcome": "MANUAL_CLOSE",
+      "pnl_pct": -2.61,
       "entry_rsi": 32.9,
       "entry_whale": 53.4,
       "entry_score": 61,
-      "be_hit": false,
-      "tp1_hit": false,
-      "tp2_hit": false,
-      "whale_warned": true,
-      "opened_ts": 1795548620,
-      "opened_at": "2026-11-24 21:31",
-      "missing_ticks": 0
-    },
+      "closed_at": "2026-11-25 09:30",
+      "evaluated": true
+    }
+  ],
+  "active_trades": [
     {
       "base": "NIL",
       "exchange": "Binance",
