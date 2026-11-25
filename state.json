@@ -8,7 +8,7 @@
   "last_update_id": 508938820,
   "last_daily_report_date": "2026-11-24",
   "last_gemini_alert_ts": 1795546844,
-  "last_signal_created_ts": 1795572022,
+  "last_signal_created_ts": 1795573821,
   "last_tuning_ts": 0,
   "seen_news_links": [
     "https://cryptoslate.com/bitmines-655-million-ethereum-hit-wipes-out-nearly-three-years-of-staking-income/",
@@ -107,7 +107,8 @@
     "SAHARA": 1795476619,
     "CFG": 1795476619,
     "CT": 1795494618,
-    "SPCXB": 1795548620
+    "SPCXB": 1795548620,
+    "NIL": 1795573821
   },
   "loss_blacklist": {
     "CFG": 1795620624,
@@ -319,6 +320,30 @@
       "opened_ts": 1795548620,
       "opened_at": "2026-11-24 21:31",
       "missing_ticks": 0
+    },
+    {
+      "base": "NIL",
+      "exchange": "Binance",
+      "strategy": "DIP_HUNTER: Dual-Engine Adaptive Setup",
+      "entry": 0.04371,
+      "highest_price": 0.04371,
+      "tp1": 0.04501,
+      "tp2": 0.0456,
+      "sl": 0.04275,
+      "sl_initial": 0.04275,
+      "atr_val": 0.00067857,
+      "pos_usd": 1000.0,
+      "entry_adx": 24.0,
+      "entry_mfi": 23.3,
+      "entry_rsi": 32.5,
+      "entry_whale": 52.5,
+      "entry_score": 66,
+      "be_hit": false,
+      "tp1_hit": false,
+      "tp2_hit": false,
+      "whale_warned": false,
+      "opened_ts": 1795573821,
+      "opened_at": "2026-11-25 04:30"
     }
   ],
   "pending_scan": [],
