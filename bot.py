@@ -34,6 +34,7 @@ BINANCE_API = clean_url("https://data-api.binance.vision")
 BINANCE_FAPI = clean_url("https://fapi.binance.com")
 GATE_API = clean_url("https://api.gateio.ws/api/v4")
 FNG_API = clean_url("https://api.alternative.me/fng/?limit=1")
+COINGECKO_API = clean_url("https://api.coingecko.com/api/v3")
 
 NEWS_FEEDS = [
     ("CoinDesk", "https://www.coindesk.com/arc/outboundfeeds/rss/"),
@@ -136,7 +137,7 @@ def default_state():
         "strategy_stats": {},
         "exchange_stats": {"Binance": {"wins": 0, "losses": 0}, "Gate.io": {"wins": 0, "losses": 0}},
         "learning_log": [
-            "ترقية النظام إلى Sniper V19.6: ربط الأخبار الصاعدة للعملات بالتحليل الفني والحيتان + الفلتر الأخلاقي والشرعي."
+            "ترقية النظام إلى Sniper V19.6: ربط الأخبار الصاعدة للعملات بالتحليل الفني والحيتان + الفلتر الأخلاقي والشرعي + أمر /check."
         ],
         "past_decisions": [],
         "active_trades": [],
@@ -323,6 +324,101 @@ def send_telegram(text):
             log.warning(f"خطأ اتصال بتليجرام ({type(e).__name__}: {e})")
             ok = False
     return ok
+
+
+def check_coin_shariah_and_project(state, symbol, binance_all=None, gate_all=None):
+    """فحص مشروع العملة ونشاطها الشرعي وتصنيفها الفوري عبر CoinGecko و Gemini."""
+    sym = symbol.upper().replace("/USDT", "").replace("USDT", "").strip()
+    if not sym:
+        return "⚠️ اكتب رمز العملة بعد الأمر مثل: <code>/check BEAT</code>"
+
+    if sym in ETHICAL_BLOCKED_BASES or any(sub in sym for sub in ETHICAL_BLOCKED_SUBSTRINGS):
+        return (
+            f"🚫 <b>نتيجة الفحص الشرعي لـ {html.escape(sym)}: مستبعدة فوراً</b>\n"
+            f"• <b>السبب:</b> الرمز يندرج ضمن قائمة الكلمات المحظورة (قمار/مراهنات/خمور/محتوى محرم)."
+        )
+
+    cg_name = sym
+    cg_categories = []
+    cg_desc = ""
+    try:
+        r = SESSION.get(f"{COINGECKO_API}/search", params={"query": sym}, timeout=10)
+        if r.ok:
+            coins = r.json().get("coins", [])
+            exact = [c for c in coins if str(c.get("symbol", "")).upper() == sym]
+            target_coin = exact[0] if exact else (coins[0] if coins else None)
+            if target_coin and target_coin.get("id"):
+                cg_id = target_coin["id"]
+                cg_name = target_coin.get("name", sym)
+                r2 = SESSION.get(
+                    f"{COINGECKO_API}/coins/{cg_id}",
+                    params={"localization": "false", "tickers": "false", "market_data": "false", "community_data": "false", "developer_data": "false"},
+                    timeout=10
+                )
+                if r2.ok:
+                    c_data = r2.json()
+                    cg_categories = [c for c in (c_data.get("categories") or []) if c]
+                    raw_desc = (c_data.get("description") or {}).get("en", "")
+                    cg_desc = raw_desc[:900]
+    except Exception as e:
+        log.warning(f"تعذر جلب بيانات CoinGecko لـ {sym}: {e}")
+
+    b_info = (binance_all or {}).get(sym)
+    g_info = (gate_all or {}).get(sym)
+    market_line = ""
+    if b_info or g_info:
+        parts = []
+        if b_info:
+            parts.append(f"Binance: <code>{b_info['price']}</code> ({b_info['chg_24h']:+.1f}%)")
+        if g_info:
+            parts.append(f"Gate.io: <code>{g_info['price']}</code> ({g_info['chg_24h']:+.1f}%)")
+        market_line = "\n💵 <b>السعر الحي:</b> " + " | ".join(parts)
+
+    prompt = f"""
+أنت باحث متخصص في مشاريع العملات الرقمية والضوابط الشرعية للمعاملات المالية.
+المطلوب فحص عملة **{sym}** ({cg_name}):
+- التصنيفات المسجلة على CoinGecko: {json.dumps(cg_categories, ensure_ascii=False)}
+- وصف المشروع المسجل: "{cg_desc}"
+
+المعايير الشرعية للفحص:
+1. **مباحة النشاط (HALAL):** مشاريع البنية التحتية (Layer 1/2)، الذكاء الاصطناعي (AI)، التخزين والحوسبة السحابية (DePIN)، الأوراكل، المدفوعات، أو الألعاب والخدمات التقنية المباحة.
+2. **محرمة النشاط (HARAM):** القمار والمراهنات (Gambling/Betting/Casino)، الدعارة أو محتوى البالغين (Adult/NSFW)، الخمور والمخدرات، أو بروتوكولات الإقراض والاقتراض الربوي الصرف (Lending/Borrowing بفائدة ثابتة/متغيرة).
+3. **تحتاج مراجعة / غير معروفة (DOUBTFUL):** إذا لم تتوفر معلومات كافية أو كان المشروع يجمع بين خدمات تقنية وبعض خدمات الإقراض.
+
+أرجع JSON بهذه البنية الدقيقة فقط:
+{{
+  "verdict": "HALAL أو HARAM أو DOUBTFUL",
+  "project_name": "اسم المشروع الكامل",
+  "sector_ar": "قطاع المشروع بالعربية",
+  "project_summary_ar": "شرح مختصر ومباشر لطبيعة عمل المشروع في سطرين بالعربية",
+  "shariah_note_ar": "الحكم الشرعي المختصر وسببه بوضوح بالعربية"
+}}
+"""
+    ai_res = call_gemini(state, prompt)
+    if not isinstance(ai_res, dict):
+        cats_str = ", ".join(cg_categories[:5]) if cg_categories else "غير متوفرة"
+        return (
+            f"🔍 <b>بيانات مشروع {html.escape(sym)} ({html.escape(cg_name)}):</b>{market_line}\n"
+            f"• <b>التصنيفات:</b> {html.escape(cats_str)}\n"
+            f"• <b>الوصف:</b> {html.escape(cg_desc[:350] or 'لا يوجد وصف مسجل على CoinGecko.')}"
+        )
+
+    verdict = str(ai_res.get("verdict", "DOUBTFUL")).upper().strip()
+    if verdict == "HALAL":
+        badge = "✅ <b>مباحة النشاط (تجوز المضاربة الفورية Spot)</b>"
+    elif verdict == "HARAM":
+        badge = "🚫 <b>محرمة النشاط (يُنصح بإغلاقها وتجنبها)</b>"
+    else:
+        badge = "⚠️ <b>تحتاج مراجعة / بيانات غير حاسمة</b>"
+
+    cats_txt = ", ".join(cg_categories[:4]) if cg_categories else str(ai_res.get("sector_ar", "غير محدد"))
+    return (
+        f"🕌 <b>الفحص الشرعي والتعريفي — {html.escape(sym)} ({html.escape(str(ai_res.get('project_name', cg_name)))})</b>\n"
+        f"• <b>النتيجة:</b> {badge}{market_line}\n"
+        f"• <b>القطاع والتصنيف:</b> {html.escape(cats_txt)}\n"
+        f"• <b>طبيعة المشروع:</b> {html.escape(str(ai_res.get('project_summary_ar', '')))}\n"
+        f"• <b>البيان الشرعي:</b> {html.escape(str(ai_res.get('shariah_note_ar', '')))}"
+    )
 
 
 def fetch_crypto_news(max_age_minutes=45):
@@ -806,6 +902,12 @@ def process_telegram_commands(state, binance_all=None, gate_all=None, regime=Non
         elif cmd == "/scan":
             state["force_scan_report"] = True
             send_telegram("🔎 <b>تم استلام طلب الفحص الفوري!</b>\nسيتم فحص العملات النشطة بالمحرك المناسب وإرسال أقوى 3 فرص الآن.")
+        elif cmd == "/check":
+            if len(parts) < 2:
+                send_telegram("⚠️ اكتب رمز العملة لفحص مشروعها وحكمها الشرعي مثل: <code>/check BEAT</code>")
+            else:
+                report = check_coin_shariah_and_project(state, parts[1], binance_all, gate_all)
+                send_telegram(report)
         elif cmd == "/news":
             if len(parts) >= 2 and parts[1].lower() in ("off", "stop"):
                 state["news_enabled"] = False
@@ -909,6 +1011,7 @@ def process_telegram_commands(state, binance_all=None, gate_all=None, regime=Non
         elif cmd == "/help":
             send_telegram(
                 "🤖 <b>أوامر التحكم في القناص الهجين V19.6:</b>\n\n"
+                "• <code>/check BEAT</code> — فحص مشروع العملة وحكمها الشرعي فوراً\n"
                 "• <code>/status</code> — حالة البوت ومعايير المحركين\n"
                 "• <code>/trades</code> — عرض الصفقات المفتوحة وأرباحها الحية\n"
                 "• <code>/news</code> — فحص أخبار العملات الصاعدة وتحليلها الآن\n"
