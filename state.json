@@ -9,7 +9,7 @@
   "last_daily_report_date": "2026-11-25",
   "last_gemini_alert_ts": 1795638632,
   "last_signal_created_ts": 1795631420,
-  "last_tuning_ts": 1795591819,
+  "last_tuning_ts": 1795649419,
   "seen_news_links": [
     "https://www.coindesk.com/policy/2026/11/24/utah-moves-to-drop-criminal-pursuit-of-kalshi-after-the-firm-halted-services-there",
     "https://cryptoslate.com/us-moves-to-seize-1-1-billion-from-binance-hackers-without-accessing-their-wallets/",
@@ -229,9 +229,9 @@
     }
   },
   "tuning": {
-    "min_whale_buy_normal": 53.5,
+    "min_whale_buy_normal": 54.5,
     "min_whale_buy_defensive": 55.0,
-    "max_rsi_dip": 32.5,
+    "max_rsi_dip": 31.0,
     "max_bb_pos_dip": 20.0,
     "max_rsi_mom": 63.0,
     "min_adx_mom": 19.0,
@@ -241,7 +241,7 @@
   },
   "strategy_stats": {
     "DIP_HUNTER: Dual-Engine Adaptive Setup": {
-      "wins": 6,
+      "wins": 7,
       "losses": 7
     },
     "DIP_HUNTER: Dual-Engine Adaptive Setup (Dip Hunter)": {
@@ -255,19 +255,19 @@
       "losses": 6
     },
     "Gate.io": {
-      "wins": 3,
+      "wins": 4,
       "losses": 2
     }
   },
   "learning_log": [
-    "بدء محرك التعلّم الذاتي الرياضي V13: البوت يراقب بصمة المؤشرات عند الدخول ويعدّل العتبات تلقائياً.",
     "تخفيف تدريجي تلقائي (هدوء السوق 6س): الحيتان 56.0%→55.0% | التقييم 65→64",
     "تخفيف تدريجي تلقائي (هدوء السوق 6س): الحيتان 55.0%→54.0% | التقييم 64→63",
     "معايرة هدوء السوق (6س): RSI القاع 34.0→35.0 | الحيتان 52.5%→52.0%",
     "معايرة هدوء السوق (6س): RSI القاع 35.0→36.0 | الحيتان 52.0%→51.5%",
     "معايرة هدوء السوق (6س): RSI القاع 36.0→37.0 | الحيتان 51.5%→51.0%",
     "معايرة هدوء السوق (6س): RSI القاع 37.0→38.0 | الحيتان 51.0%→50.5%",
-    "نسبة النجاح (55% من 11 صفقات) ← تعديل تلقائي: RSI القاع 34.0→32.5 | حيتان 52.5%→53.5%"
+    "نسبة النجاح (55% من 11 صفقات) ← تعديل تلقائي: RSI القاع 34.0→32.5 | حيتان 52.5%→53.5%",
+    "نسبة النجاح (47% من 15 صفقات) ← تعديل تلقائي: RSI القاع 32.5→31.0 | حيتان 53.5%→54.5%"
   ],
   "past_decisions": [
     {
@@ -477,35 +477,22 @@
       "entry_score": 78,
       "closed_at": "2026-11-25 16:00",
       "evaluated": true
-    }
-  ],
-  "active_trades": [
+    },
     {
       "base": "BEAT",
       "exchange": "Gate.io",
       "strategy": "DIP_HUNTER: Dual-Engine Adaptive Setup",
-      "entry": 0.06288,
-      "highest_price": 0.06691,
-      "tp1": 0.06609,
-      "tp2": 0.06753,
-      "sl": 0.0655,
-      "sl_initial": 0.06059,
-      "atr_val": 0.00110286,
-      "pos_usd": 1000.0,
-      "entry_adx": 24.0,
-      "entry_mfi": 19.5,
+      "tp1_hit": true,
+      "outcome": "WIN_PROTECTED",
+      "pnl_pct": 3.93,
       "entry_rsi": 23.8,
       "entry_whale": 68.5,
       "entry_score": 79,
-      "be_hit": true,
-      "tp1_hit": true,
-      "tp2_hit": false,
-      "whale_warned": false,
-      "flex_shield_used": false,
-      "opened_ts": 1795595420,
-      "opened_at": "2026-11-25 10:30",
-      "missing_ticks": 0
-    },
+      "closed_at": "2026-11-26 01:30",
+      "evaluated": true
+    }
+  ],
+  "active_trades": [
     {
       "base": "AVGOB",
       "exchange": "Binance",
