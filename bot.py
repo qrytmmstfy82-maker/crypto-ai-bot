@@ -87,11 +87,18 @@ ETHICAL_BLOCKED_BASES = {
     "FUN", "WIN", "DICE", "BET", "RLB", "ROLLBIT", "BETS", "AZUR", "SX", "DG",
     "TABOO", "PORN", "XXX", "CUMMIES", "NSFW", "TIT", "SEXY", "SPANK", "INTIMATE",
     "BEER", "WINE", "VODKA", "RUM", "WEED", "POT", "CBD", "THC", "CANNABIS", "HEMP",
-    "DOPE", "HIGH", "BONG", "420"
+    "DOPE", "HIGH", "BONG", "420",
+    "AAVE", "COMP", "MKR", "VENUS", "XVS", "RDNT", "ALPACA", "CREAM", "KAVA", "BENQI", "QI"
 }
 ETHICAL_BLOCKED_SUBSTRINGS = (
     "PORN", "XXX", "SEXY", "NSFW", "TABOO", "BET", "CASINO", "DICE", "POKER",
     "SLOT", "GAMBL", "LOTTO", "BEER", "WINE", "WEED", "CANNAB", "VODKA"
+)
+BLOCKED_CG_KEYWORDS = (
+    "gambling", "casino", "betting", "sportsbook", "lottery",
+    "adult", "nsfw", "porn", "erotic",
+    "cannabis", "marijuana", "alcohol", "beer", "wine",
+    "lending/borrowing", "lending & borrowing", "money market", "decentralized lending", "borrowing protocol"
 )
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
@@ -101,8 +108,9 @@ SESSION = requests.Session()
 SESSION.trust_env = False
 SESSION.mount("https://", HTTPAdapter(pool_connections=50, pool_maxsize=50, max_retries=2))
 SESSION.mount("http://", HTTPAdapter(pool_connections=10, pool_maxsize=10, max_retries=2))
-SESSION.headers.update({"User-Agent": "SniperV19DualEngine/1.6"})
+SESSION.headers.update({"User-Agent": "SniperV19DualEngine/1.7"})
 GEMINI_CALL_COUNT = 0
+COINGECKO_CACHE = {}
 
 
 def format_price_smart(price):
@@ -133,11 +141,12 @@ def default_state():
         "seen_news_links": [],
         "last_signal_time": {},
         "loss_blacklist": {},
+        "shariah_cache": {},
         "tuning": dict(DEFAULT_TUNING),
         "strategy_stats": {},
         "exchange_stats": {"Binance": {"wins": 0, "losses": 0}, "Gate.io": {"wins": 0, "losses": 0}},
         "learning_log": [
-            "ترقية النظام إلى Sniper V19.6: ربط الأخبار الصاعدة للعملات بالتحليل الفني والحيتان + الفلتر الأخلاقي والشرعي + أمر /check."
+            "ترقية النظام إلى Sniper V19.7: الفحص الشرعي والتعريفي التلقائي عبر CoinGecko + تنظيف المحفظة + ربط الأخبار."
         ],
         "past_decisions": [],
         "active_trades": [],
@@ -161,6 +170,7 @@ def load_state():
                     else:
                         base[k] = v
                 base["version"] = "V19_DUAL_ENGINE"
+                base.setdefault("shariah_cache", {})
                 base["tuning"]["min_whale_buy_normal"] = max(50.5, min(float(base["tuning"].get("min_whale_buy_normal", 52.5)), 57.0))
                 base["tuning"]["min_whale_buy_defensive"] = max(52.5, min(float(base["tuning"].get("min_whale_buy_defensive", 55.0)), 60.0))
                 base["tuning"]["max_rsi_dip"] = max(28.0, min(float(base["tuning"].get("max_rsi_dip", 34.0)), 38.0))
@@ -200,6 +210,142 @@ def append_csv_history(row_dict):
         log.warning(f"تعذر التدوين في CSV ({type(e).__name__}: {e})")
 
 
+def fetch_coingecko_profile(symbol):
+    """جلب بيانات وتصنيفات المشروع تلقائياً من CoinGecko."""
+    sym = symbol.upper().replace("/USDT", "").replace("USDT", "").strip()
+    if sym in COINGECKO_CACHE:
+        return COINGECKO_CACHE[sym]
+
+    profile = {"name": sym, "categories": [], "description": ""}
+    try:
+        r = SESSION.get(f"{COINGECKO_API}/search", params={"query": sym}, timeout=8)
+        if r.ok:
+            coins = r.json().get("coins", [])
+            exact = [c for c in coins if str(c.get("symbol", "")).upper() == sym]
+            target_coin = exact[0] if exact else (coins[0] if coins else None)
+            if target_coin and target_coin.get("id"):
+                cg_id = target_coin["id"]
+                profile["name"] = target_coin.get("name", sym)
+                r2 = SESSION.get(
+                    f"{COINGECKO_API}/coins/{cg_id}",
+                    params={"localization": "false", "tickers": "false", "market_data": "false", "community_data": "false", "developer_data": "false"},
+                    timeout=8
+                )
+                if r2.ok:
+                    c_data = r2.json()
+                    profile["categories"] = [c for c in (c_data.get("categories") or []) if c]
+                    raw_desc = (c_data.get("description") or {}).get("en", "")
+                    profile["description"] = raw_desc[:900]
+    except Exception as e:
+        log.warning(f"تعذر جلب بيانات CoinGecko لـ {sym}: {e}")
+
+    COINGECKO_CACHE[sym] = profile
+    return profile
+
+
+def auto_verify_coin_shariah(state, symbol, use_ai_for_unknown=True):
+    """فحص شرعي تلقائي شامل (قائمة محظورة + تصنيفات CoinGecko + ذكاء اصطناعي عند الحاجة) مع حفظ النتيجة في الذاكرة."""
+    sym = symbol.upper().replace("/USDT", "").replace("USDT", "").strip()
+    if not sym:
+        return False, "رمز فارغ", {}
+
+    if sym in ETHICAL_BLOCKED_BASES or any(sub in sym for sub in ETHICAL_BLOCKED_SUBSTRINGS):
+        return False, "العملة مدرجة في قائمة الأنشطة المحظورة شرعاً (قمار/ربا/محتوى محرم)", {"project_name": sym, "sector_ar": "محظور"}
+
+    cache = state.setdefault("shariah_cache", {})
+    now_ts = int(time.time())
+    cached = cache.get(sym)
+    if isinstance(cached, dict) and (now_ts - int(cached.get("ts", 0))) < 14 * 86400:
+        return bool(cached.get("allowed", True)), str(cached.get("reason_ar", "")), cached
+
+    cg = fetch_coingecko_profile(sym)
+    cats_lower = " | ".join(cg["categories"]).lower()
+    desc_lower = cg["description"].lower()
+
+    for kw in BLOCKED_CG_KEYWORDS:
+        if kw in cats_lower or kw in desc_lower:
+            info = {
+                "allowed": False,
+                "verdict": "HARAM",
+                "project_name": cg["name"],
+                "sector_ar": ", ".join(cg["categories"][:3]) or kw,
+                "project_summary_ar": f"مشروع {cg['name']} يرتبط بنشاط ({kw}) المخالف للضوابط الشرعية.",
+                "reason_ar": f"تصنيف/وصف المشروع يتضمن ({kw})",
+                "ts": now_ts
+            }
+            cache[sym] = info
+            return False, info["reason_ar"], info
+
+    if not use_ai_for_unknown:
+        return True, "اجتازت الفحص الأولي", {"project_name": cg["name"], "sector_ar": ", ".join(cg["categories"][:3]) or "تقنية/كريبتو"}
+
+    prompt = f"""
+أنت باحث متخصص في مشاريع العملات الرقمية والضوابط الشرعية للمعاملات المالية.
+افحص عملة **{sym}** ({cg['name']}) بناءً على بياناتها:
+- التصنيفات: {json.dumps(cg['categories'], ensure_ascii=False)}
+- الوصف: "{cg['description']}"
+
+القواعد:
+- **HARAM (`allowed: false`):** القمار والمراهنات (Gambling/Betting/Casino)، محتوى البالغين/الدعارة، الخمور/المخدرات، أو بروتوكولات الإقراض والاقتراض الربوي بفائدة (Lending/Borrowing).
+- **HALAL (`allowed: true`):** مشاريع البنية التحتية، الذكاء الاصطناعي، التخزين، المدفوعات، الألعاب والخدمات التقنية المباحة، أو المشاريع التي لا يثبت فيها نشاط محرم.
+
+أرجع JSON بهذه البنية فقط:
+{{
+  "allowed": true,
+  "verdict": "HALAL أو HARAM",
+  "project_name": "اسم المشروع",
+  "sector_ar": "القطاع بالعربية في كلمتين",
+  "project_summary_ar": "شرح مختصر لطبيعة المشروع بالعربية في سطر واحد",
+  "reason_ar": "سبب الحكم الشرعي باختصار بالعربية"
+}}
+"""
+    ai_res = call_gemini(state, prompt)
+    if isinstance(ai_res, dict):
+        allowed = bool(ai_res.get("allowed", True)) and str(ai_res.get("verdict", "HALAL")).upper() != "HARAM"
+        info = {
+            "allowed": allowed,
+            "verdict": "HALAL" if allowed else "HARAM",
+            "project_name": str(ai_res.get("project_name") or cg["name"]),
+            "sector_ar": str(ai_res.get("sector_ar") or (", ".join(cg["categories"][:2]) or "تقنية")),
+            "project_summary_ar": str(ai_res.get("project_summary_ar") or ""),
+            "reason_ar": str(ai_res.get("reason_ar") or "نشاط تقني مباح"),
+            "ts": now_ts
+        }
+        cache[sym] = info
+        return allowed, info["reason_ar"], info
+
+    return True, "مشروع تقني", {"project_name": cg["name"], "sector_ar": ", ".join(cg["categories"][:2]) or "كريبتو"}
+
+
+def cleanup_non_compliant_active_trades(state, binance_all, gate_all):
+    """مراجعة تلقائية للصفقات المفتوحة وإغلاق أي عملة يثبت أن نشاطها محرم شرعاً."""
+    active = state.get("active_trades", [])
+    if not active:
+        return
+    remaining = []
+    removed_msgs = []
+    for tr in active:
+        sym = tr["base"]
+        allowed, reason, _ = auto_verify_coin_shariah(state, sym, use_ai_for_unknown=True)
+        if not allowed:
+            ex = tr.get("exchange", "Binance")
+            entry = float(tr["entry"])
+            cur_info = (gate_all or {}).get(sym) if ex == "Gate.io" else (binance_all or {}).get(sym)
+            cur_p = cur_info["price"] if cur_info else entry
+            pnl = ((cur_p - entry) / entry) * 100.0
+            record_trade_outcome(state, tr, "SHARIAH_AUTO_CLOSE", pnl)
+            removed_msgs.append(
+                f"🚫 <b>تم إغلاق صفقة {sym}/USDT ({ex}) تلقائياً</b> (الربح/الخسارة: <b>{pnl:+.2f}%</b>)\n"
+                f"• <b>السبب:</b> {html.escape(reason)}"
+            )
+        else:
+            remaining.append(tr)
+
+    if removed_msgs:
+        state["active_trades"] = remaining
+        send_telegram("🛡️ <b>تنبيه الفلتر الشرعي التلقائي (تنظيف المحفظة):</b>\n\n" + "\n\n".join(removed_msgs))
+
+
 def build_stats_report(state):
     closed_rows = []
     if os.path.exists(HISTORY_CSV_FILE):
@@ -230,7 +376,7 @@ def build_stats_report(state):
 
     if not closed_rows:
         return (
-            "📊 <b>إحصائيات الأداء (Sniper V19.6 Dual-Engine)</b>\n\n"
+            "📊 <b>إحصائيات الأداء (Sniper V19.7 Dual-Engine)</b>\n\n"
             "لا توجد صفقات مغلقة مسجّلة حتى الآن.\n"
             f"• الصفقات المفتوحة حالياً: <b>{len(state.get('active_trades', []))}</b>"
         )
@@ -278,7 +424,7 @@ def build_stats_report(state):
         st_lines.append(f"• <b>{html.escape(st)}:</b> {d['w']}W/{d['l']}L ({wr_st:.0f}%) | <b>{d['pnl']:+.2f}%</b>")
 
     return (
-        f"📊 <b>التقرير الإحصائي الشامل — Sniper V19.6 Dual-Engine</b>\n\n"
+        f"📊 <b>التقرير الإحصائي الشامل — Sniper V19.7 Dual-Engine</b>\n\n"
         f"• إجمالي الصفقات المغلقة: <b>{total}</b> (ربح: <b>{len(wins)}</b> ✅ | خسارة: <b>{len(losses)}</b> 🛑 | تعادل: <b>{evens}</b>)\n"
         f"• نسبة النجاح الصافية: <b>{win_rate:.1f}%</b>\n"
         f"• صافي الحركة السعرية التراكمي: <b>{net_pnl:+.2f}%</b>\n"
@@ -327,41 +473,13 @@ def send_telegram(text):
 
 
 def check_coin_shariah_and_project(state, symbol, binance_all=None, gate_all=None):
-    """فحص مشروع العملة ونشاطها الشرعي وتصنيفها الفوري عبر CoinGecko و Gemini."""
+    """فحص يدوي فوري عند طلب المستخدم /check."""
     sym = symbol.upper().replace("/USDT", "").replace("USDT", "").strip()
     if not sym:
         return "⚠️ اكتب رمز العملة بعد الأمر مثل: <code>/check BEAT</code>"
 
-    if sym in ETHICAL_BLOCKED_BASES or any(sub in sym for sub in ETHICAL_BLOCKED_SUBSTRINGS):
-        return (
-            f"🚫 <b>نتيجة الفحص الشرعي لـ {html.escape(sym)}: مستبعدة فوراً</b>\n"
-            f"• <b>السبب:</b> الرمز يندرج ضمن قائمة الكلمات المحظورة (قمار/مراهنات/خمور/محتوى محرم)."
-        )
-
-    cg_name = sym
-    cg_categories = []
-    cg_desc = ""
-    try:
-        r = SESSION.get(f"{COINGECKO_API}/search", params={"query": sym}, timeout=10)
-        if r.ok:
-            coins = r.json().get("coins", [])
-            exact = [c for c in coins if str(c.get("symbol", "")).upper() == sym]
-            target_coin = exact[0] if exact else (coins[0] if coins else None)
-            if target_coin and target_coin.get("id"):
-                cg_id = target_coin["id"]
-                cg_name = target_coin.get("name", sym)
-                r2 = SESSION.get(
-                    f"{COINGECKO_API}/coins/{cg_id}",
-                    params={"localization": "false", "tickers": "false", "market_data": "false", "community_data": "false", "developer_data": "false"},
-                    timeout=10
-                )
-                if r2.ok:
-                    c_data = r2.json()
-                    cg_categories = [c for c in (c_data.get("categories") or []) if c]
-                    raw_desc = (c_data.get("description") or {}).get("en", "")
-                    cg_desc = raw_desc[:900]
-    except Exception as e:
-        log.warning(f"تعذر جلب بيانات CoinGecko لـ {sym}: {e}")
+    state.get("shariah_cache", {}).pop(sym, None)
+    allowed, reason, info = auto_verify_coin_shariah(state, sym, use_ai_for_unknown=True)
 
     b_info = (binance_all or {}).get(sym)
     g_info = (gate_all or {}).get(sym)
@@ -374,50 +492,17 @@ def check_coin_shariah_and_project(state, symbol, binance_all=None, gate_all=Non
             parts.append(f"Gate.io: <code>{g_info['price']}</code> ({g_info['chg_24h']:+.1f}%)")
         market_line = "\n💵 <b>السعر الحي:</b> " + " | ".join(parts)
 
-    prompt = f"""
-أنت باحث متخصص في مشاريع العملات الرقمية والضوابط الشرعية للمعاملات المالية.
-المطلوب فحص عملة **{sym}** ({cg_name}):
-- التصنيفات المسجلة على CoinGecko: {json.dumps(cg_categories, ensure_ascii=False)}
-- وصف المشروع المسجل: "{cg_desc}"
+    badge = "✅ <b>مباحة النشاط (تجوز المضاربة الفورية Spot)</b>" if allowed else "🚫 <b>محرمة النشاط (مستبعدة تلقائياً)</b>"
+    proj_name = info.get("project_name", sym)
+    sector = info.get("sector_ar", "غير محدد")
+    summary = info.get("project_summary_ar", "")
 
-المعايير الشرعية للفحص:
-1. **مباحة النشاط (HALAL):** مشاريع البنية التحتية (Layer 1/2)، الذكاء الاصطناعي (AI)، التخزين والحوسبة السحابية (DePIN)، الأوراكل، المدفوعات، أو الألعاب والخدمات التقنية المباحة.
-2. **محرمة النشاط (HARAM):** القمار والمراهنات (Gambling/Betting/Casino)، الدعارة أو محتوى البالغين (Adult/NSFW)، الخمور والمخدرات، أو بروتوكولات الإقراض والاقتراض الربوي الصرف (Lending/Borrowing بفائدة ثابتة/متغيرة).
-3. **تحتاج مراجعة / غير معروفة (DOUBTFUL):** إذا لم تتوفر معلومات كافية أو كان المشروع يجمع بين خدمات تقنية وبعض خدمات الإقراض.
-
-أرجع JSON بهذه البنية الدقيقة فقط:
-{{
-  "verdict": "HALAL أو HARAM أو DOUBTFUL",
-  "project_name": "اسم المشروع الكامل",
-  "sector_ar": "قطاع المشروع بالعربية",
-  "project_summary_ar": "شرح مختصر ومباشر لطبيعة عمل المشروع في سطرين بالعربية",
-  "shariah_note_ar": "الحكم الشرعي المختصر وسببه بوضوح بالعربية"
-}}
-"""
-    ai_res = call_gemini(state, prompt)
-    if not isinstance(ai_res, dict):
-        cats_str = ", ".join(cg_categories[:5]) if cg_categories else "غير متوفرة"
-        return (
-            f"🔍 <b>بيانات مشروع {html.escape(sym)} ({html.escape(cg_name)}):</b>{market_line}\n"
-            f"• <b>التصنيفات:</b> {html.escape(cats_str)}\n"
-            f"• <b>الوصف:</b> {html.escape(cg_desc[:350] or 'لا يوجد وصف مسجل على CoinGecko.')}"
-        )
-
-    verdict = str(ai_res.get("verdict", "DOUBTFUL")).upper().strip()
-    if verdict == "HALAL":
-        badge = "✅ <b>مباحة النشاط (تجوز المضاربة الفورية Spot)</b>"
-    elif verdict == "HARAM":
-        badge = "🚫 <b>محرمة النشاط (يُنصح بإغلاقها وتجنبها)</b>"
-    else:
-        badge = "⚠️ <b>تحتاج مراجعة / بيانات غير حاسمة</b>"
-
-    cats_txt = ", ".join(cg_categories[:4]) if cg_categories else str(ai_res.get("sector_ar", "غير محدد"))
     return (
-        f"🕌 <b>الفحص الشرعي والتعريفي — {html.escape(sym)} ({html.escape(str(ai_res.get('project_name', cg_name)))})</b>\n"
+        f"🕌 <b>الفحص الشرعي والتعريفي — {html.escape(sym)} ({html.escape(str(proj_name))})</b>\n"
         f"• <b>النتيجة:</b> {badge}{market_line}\n"
-        f"• <b>القطاع والتصنيف:</b> {html.escape(cats_txt)}\n"
-        f"• <b>طبيعة المشروع:</b> {html.escape(str(ai_res.get('project_summary_ar', '')))}\n"
-        f"• <b>البيان الشرعي:</b> {html.escape(str(ai_res.get('shariah_note_ar', '')))}"
+        f"• <b>القطاع:</b> {html.escape(str(sector))}\n"
+        f"• <b>طبيعة المشروع:</b> {html.escape(str(summary))}\n"
+        f"• <b>البيان الشرعي:</b> {html.escape(str(reason))}"
     )
 
 
@@ -457,10 +542,14 @@ def fetch_crypto_news(max_age_minutes=45):
     return collected
 
 
-def inspect_news_coin_technicals(base, b_info, g_info, funding_map):
-    """فحص فني وسيولة مخصص لعملة ورد عليها خبر صاعد للتأكد من صلاحيتها للدخول وعدم تضخمها."""
+def inspect_news_coin_technicals(state, base, b_info, g_info, funding_map):
+    """فحص فني وشرعي تلقائي مخصص لعملة ورد عليها خبر صاعد."""
     if not is_valid_base(base):
-        return None, "العملة مستبعدة بالفلتر الأخلاقي/الشرعي"
+        return None, "العملة مستبعدة بالفلتر الأخلاقي/الشرعي", {}
+
+    allowed, shariah_reason, shariah_info = auto_verify_coin_shariah(state, base, use_ai_for_unknown=True)
+    if not allowed:
+        return None, f"مستبعدة شرعياً ({shariah_reason})", shariah_info
 
     vols, names = [], []
     if b_info and b_info["vol_usd"] >= MIN_VOLUME_USD:
@@ -470,7 +559,7 @@ def inspect_news_coin_technicals(base, b_info, g_info, funding_map):
         vols.append(("Gate.io", g_info["vol_usd"], g_info))
         names.append("Gate.io")
     if not vols:
-        return None, "العملة غير متاحة أو سيولتها أقل من 250K$"
+        return None, "العملة غير متاحة أو سيولتها أقل من 250K$", shariah_info
 
     vols.sort(key=lambda x: x[1], reverse=True)
     exch_name, _, info = vols[0]
@@ -478,13 +567,13 @@ def inspect_news_coin_technicals(base, b_info, g_info, funding_map):
     platforms_str = " + ".join(names)
 
     if info["chg_24h"] > 18.0:
-        return None, f"العملة ارتفعت بالفعل +{info['chg_24h']:.1f}% (مخاطرة شراء قمة)"
+        return None, f"العملة ارتفعت بالفعل +{info['chg_24h']:.1f}% (مخاطرة شراء قمة)", shariah_info
 
     try:
         if exch_name == "Binance":
             r = SESSION.get(f"{BINANCE_API}/api/v3/klines", params={"symbol": info["symbol"], "interval": "1h", "limit": 60}, timeout=8)
             if not r.ok:
-                return None, "تعذر جلب بيانات الشارت"
+                return None, "تعذر جلب بيانات الشارت", shariah_info
             klines = r.json()
             closes, highs, lows, qvols = (
                 [float(k[4]) for k in klines][:-1], [float(k[2]) for k in klines][:-1],
@@ -493,7 +582,7 @@ def inspect_news_coin_technicals(base, b_info, g_info, funding_map):
         else:
             r = SESSION.get(f"{GATE_API}/spot/candlesticks", params={"currency_pair": info["pair"], "interval": "1h", "limit": 60}, timeout=8)
             if not r.ok:
-                return None, "تعذر جلب بيانات الشارت"
+                return None, "تعذر جلب بيانات الشارت", shariah_info
             klines = r.json()
             closes, highs, lows, qvols = (
                 [float(k[2]) for k in klines][:-1], [float(k[3]) for k in klines][:-1],
@@ -501,12 +590,12 @@ def inspect_news_coin_technicals(base, b_info, g_info, funding_map):
             )
 
         if len(closes) < 50:
-            return None, "بيانات الشارت غير كافية"
+            return None, "بيانات الشارت غير كافية", shariah_info
 
         last_close = closes[-1]
         rsi = calc_wilder_rsi(closes, 14)
         if rsi > 71.0:
-            return None, f"مؤشر RSI متضخم ({rsi:.1f}) — ننتظر تهدئة"
+            return None, f"مؤشر RSI متضخم ({rsi:.1f}) — ننتظر تهدئة", shariah_info
 
         adx, _, _ = calc_adx(highs, lows, closes, 14)
         mfi = calc_mfi(highs, lows, closes, qvols, 14)
@@ -535,17 +624,17 @@ def inspect_news_coin_technicals(base, b_info, g_info, funding_map):
         }
         item = enrich_whales_stage2(item)
         if item["spread_pct"] > 0.35:
-            return None, f"السبريد مرتفع ({item['spread_pct']}%)"
+            return None, f"السبريد مرتفع ({item['spread_pct']}%)", shariah_info
         if item["taker_buy_pct"] < 46.0:
-            return None, f"ضعف الشراء الفوري رغم الخبر ({item['taker_buy_pct']}%)"
+            return None, f"ضعف الشراء الفوري رغم الخبر ({item['taker_buy_pct']}%)", shariah_info
 
-        return item, "جاهزة فنياً وسيولة داعمة"
+        return item, "جاهزة فنياً وسيولة داعمة", shariah_info
     except Exception as e:
-        return None, f"خطأ تحليل ({type(e).__name__})"
+        return None, f"خطأ تحليل ({type(e).__name__})", shariah_info
 
 
 def process_news_driven_trades(state, force_manual=False, binance_all=None, gate_all=None, regime=None, funding_map=None):
-    """رصد الأخبار الإيجابية على العملات المباحة -> الدخول لتحليل العملة -> فتح وإرسال صفقة مربوطة بالخبر."""
+    """رصد الأخبار الإيجابية على العملات المباحة -> الفحص الشرعي والفني التلقائي -> فتح صفقة."""
     if not force_manual and not state.get("news_enabled", True):
         return
 
@@ -560,7 +649,7 @@ def process_news_driven_trades(state, force_manual=False, binance_all=None, gate
 
     active_coins = [t["base"] for t in state.get("active_trades", [])]
     prompt = f"""
-أنت محلل أخبار ومحفزات التداول لنظام Sniper V19.6.
+أنت محلل أخبار ومحفزات التداول لنظام Sniper V19.7.
 العملات المفتوحة حالياً في محفظة المستخدم: {active_coins if active_coins else "لا يوجد"}.
 
 قواعد الفلتر الأخلاقي والشرعي الصارم (إلزامي):
@@ -643,29 +732,27 @@ def process_news_driven_trades(state, force_manual=False, binance_all=None, gate
 
         b_info = (binance_all or {}).get(sym)
         g_info = (gate_all or {}).get(sym)
-        tech_data, status_reason = inspect_news_coin_technicals(sym, b_info, g_info, funding_map or {})
+        tech_data, status_reason, shariah_info = inspect_news_coin_technicals(state, sym, b_info, g_info, funding_map or {})
 
         if not tech_data:
-            analyzed_reports.append(
-                f"📰 <b>خبر صاعد على {html.escape(sym)}</b> ({html.escape(catalyst)})\n"
-                f"• <b>الخبر:</b> {html.escape(headline_ar)}\n"
-                f"• <b>نتيجة الفحص الفني للبوت:</b> ⏸️ لم تُفتح صفقة ({html.escape(status_reason)})\n"
-                f"• المصدر: <a href=\"{html.escape(link)}\">{html.escape(source)}</a>"
-            )
+            if not status_reason.startswith("مستبعدة شرعياً"):
+                analyzed_reports.append(
+                    f"📰 <b>خبر صاعد على {html.escape(sym)}</b> ({html.escape(catalyst)})\n"
+                    f"• <b>الخبر:</b> {html.escape(headline_ar)}\n"
+                    f"• <b>نتيجة الفحص الفني للبوت:</b> ⏸️ لم تُفتح صفقة ({html.escape(status_reason)})\n"
+                    f"• المصدر: <a href=\"{html.escape(link)}\">{html.escape(source)}</a>"
+                )
             continue
 
         clean_tech = {k: v for k, v in tech_data.items() if k != "atr_val"}
         trade_prompt = f"""
-أنت قناص صفقات محترف في نظام Sniper V19.6.
-ورد خبر إيجابي محفّز لصعود عملة **{sym}**: "{headline_ar}" (النوع: {catalyst}).
+أنت قناص صفقات محترف في نظام Sniper V19.7.
+ورد خبر إيجابي محفّز لصعود عملة **{sym}** ({shariah_info.get('project_name', sym)} — قطاع: {shariah_info.get('sector_ar', '')}): "{headline_ar}" (النوع: {catalyst}).
 وقمنا بتحليل العملة فنياً ولحظياً وهذه بياناتها الحية:
 {json.dumps(clean_tech, ensure_ascii=False)}
 
-أولاً — الفلتر الأخلاقي والشرعي الصارم:
-- تحقق من نشاط مشروع عملة **{sym}** الأساسي: إذا كان المشروع يقوم على القمار/المراهنات، محتوى البالغين/الدعارة، الخمور/المخدرات، أو الإقراض الربوي الصرف، ارفضها فوراً (`approve: false`) واكتب السبب في `reject_reason`.
-
-ثانياً — قرار الدخول الفني:
-- إذا كان المشروع مباحاً وكانت البيانات جيدة للدخول، أعط `approve: true` مع `confidence` من 8 إلى 10، وحدد `entry_high` مساوياً لـ `price`، و`entry_low` أقل بـ 0.8% إلى 1.5%، و`sl` أسفل الدخول بـ 2.5% إلى 6.0%، و`tp1` بعائد للمخاطرة ≥ 1.4، و`tp2` لركوب الموجة.
+قواعد القرار:
+- إذا كانت البيانات جيدة للدخول، أعط `approve: true` مع `confidence` من 8 إلى 10، وحدد `entry_high` مساوياً لـ `price`، و`entry_low` أقل بـ 0.8% إلى 1.5%، و`sl` أسفل الدخول بـ 2.5% إلى 6.0%، و`tp1` بعائد للمخاطرة ≥ 1.4، و`tp2` لركوب الموجة.
 - إذا كانت العملة غير مناسبة حالياً، أعط `approve: false` واذكر السبب في `reject_reason`.
 
 أرجع JSON بهذه البنية فقط:
@@ -728,9 +815,11 @@ def process_news_driven_trades(state, force_manual=False, binance_all=None, gate
 
         can_register = can_open_new and not already_open and not in_blacklist and (current_exposure_usd + pos_usd <= max_exposure_usd)
         status_banner = "✅ <b>تم تفعيل الصفقة ومراقبتها آلياً في الرادار</b>" if can_register else "ℹ️ <b>إشارة خبر صاعد (للمتابعة — المحفظة مكتفية أو العملة مفتوحة)</b>"
+        proj_tag = f"{html.escape(str(shariah_info.get('project_name', sym)))} ({html.escape(str(shariah_info.get('sector_ar', 'تقنية')))})"
 
         send_telegram(
             f"📰🚀 <b>صفقة قناص الأخبار (News-Driven Trade) — {sym}/USDT</b>\n"
+            f"🕌 <b>الفحص الشرعي التلقائي:</b> ✅ مباحة النشاط | المشروع: <b>{proj_tag}</b>\n"
             f"🗞️ <b>الخبر المحفّز ({html.escape(catalyst)}):</b> {html.escape(headline_ar)}\n"
             f"🔗 <b>المصدر:</b> <a href=\"{html.escape(link)}\">{html.escape(source)}</a>\n\n"
             f"⭐ <b>القناعة:</b> {ai_plan['confidence']}/10 | {status_banner}\n"
@@ -898,7 +987,7 @@ def process_telegram_commands(state, binance_all=None, gate_all=None, regime=Non
             send_telegram("⏸️ <b>تم إيقاف الإشارات الجديدة مؤقتاً.</b>\nسيستمر البوت في مراقبة الصفقات المفتوحة وتأمين الأرباح. أرسل /resume للاستئناف.")
         elif cmd == "/resume":
             state["paused"] = False
-            send_telegram("▶️ <b>تم استئناف عمل القناص الهجين V19.6 بالكامل.</b>")
+            send_telegram("▶️ <b>تم استئناف عمل القناص الهجين V19.7 بالكامل.</b>")
         elif cmd == "/scan":
             state["force_scan_report"] = True
             send_telegram("🔎 <b>تم استلام طلب الفحص الفوري!</b>\nسيتم فحص العملات النشطة بالمحرك المناسب وإرسال أقوى 3 فرص الآن.")
@@ -996,9 +1085,9 @@ def process_telegram_commands(state, binance_all=None, gate_all=None, regime=Non
             learn_txt = "\n".join([f"• {html.escape(r)}" for r in state.get("learning_log", [])[-3:]]) or "لم يبدأ التعديل بعد."
             news_status = "مفعّل 🟢 (يحلل العملة ويفتح صفقة عند وجود فرصة)" if state.get("news_enabled", True) else "متوقف 🔕"
             send_telegram(
-                f"⚡ <b>حالة القناص الهجين — Sniper V19.6 Dual-Engine</b>\n"
-                f"• الحالة: {'⏸️ متوقف مؤقتاً' if state.get('paused') else '🟢 نشط (قفل الأرباح + رصد القمم + قناص الأخبار)'}\n"
-                f"• الفلتر الأخلاقي والشرعي: <b>مفعّل 🛡️ (يستبعد القمار والدعارة والخمور والربا)</b>\n"
+                f"⚡ <b>حالة القناص الهجين — Sniper V19.7 Dual-Engine</b>\n"
+                f"• الحالة: {'⏸️ متوقف مؤقتاً' if state.get('paused') else '🟢 نشط (فلتر شرعي تلقائي + قفل أرباح + قناص أخبار)'}\n"
+                f"• الفحص الشرعي التلقائي (CoinGecko + AI): <b>مفعّل تلقائياً 100% 🛡️</b>\n"
                 f"• قناص أخبار العملات: <b>{news_status}</b>\n"
                 f"• رأس المال: <b>{state.get('capital_usd', DEFAULT_CAPITAL_USD):,.0f}$</b> | المخاطرة: <b>{state.get('risk_pct', RISK_PER_TRADE_PCT)}%</b>\n"
                 f"• الصفقات المفتوحة: <b>{len(active)}</b> (سيولة محجوزة: <b>{total_alloc:,.0f}$</b>)\n"
@@ -1010,7 +1099,7 @@ def process_telegram_commands(state, binance_all=None, gate_all=None, regime=Non
             )
         elif cmd == "/help":
             send_telegram(
-                "🤖 <b>أوامر التحكم في القناص الهجين V19.6:</b>\n\n"
+                "🤖 <b>أوامر التحكم في القناص الهجين V19.7:</b>\n\n"
                 "• <code>/check BEAT</code> — فحص مشروع العملة وحكمها الشرعي فوراً\n"
                 "• <code>/status</code> — حالة البوت ومعايير المحركين\n"
                 "• <code>/trades</code> — عرض الصفقات المفتوحة وأرباحها الحية\n"
@@ -1908,7 +1997,7 @@ def send_daily_scorecard_if_due(state):
     wins = sum(1 for d in todays if float(d.get("pnl_pct", 0)) > 0.0)
     net_pnl = sum(float(d.get("pnl_pct", 0)) for d in todays)
     send_telegram(
-        f"📊 <b>التقرير اليومي للقناص الهجين V19.6 ({today_str})</b>\n\n"
+        f"📊 <b>التقرير اليومي للقناص الهجين V19.7 ({today_str})</b>\n\n"
         f"• الصفقات المغلقة اليوم: <b>{len(todays)}</b>\n"
         f"• صفقات رابحة: <b>{wins}</b> ✅ | خاسرة/تعادل: <b>{len(todays) - wins}</b> 🛑\n"
         f"• نسبة النجاح: <b>{(wins / len(todays)) * 100.0:.0f}%</b>\n"
@@ -1973,7 +2062,7 @@ def select_signals_dual_ai(state, regime, candidates):
     )
 
     prompt = f"""
-أنت مدير مخاطر ومحلل فني محترف لنظام Sniper V19.6 Dual-Engine على Binance و Gate.io.
+أنت مدير مخاطر ومحلل فني محترف لنظام Sniper V19.7 Dual-Engine على Binance و Gate.io.
 المحرك النشط حالياً: {engine_desc}.
 
 أولاً — الفلتر الأخلاقي والشرعي الإلزامي (لا يُستثنى منه أي عملة):
@@ -2007,7 +2096,7 @@ def main():
     regime = get_market_regime()
     engine_mode = regime["engine_mode"]
 
-    log.info(f"تشغيل القناص الهجين V19.6 | المحرك النشط تلقائياً: {engine_mode}")
+    log.info(f"تشغيل القناص الهجين V19.7 | المحرك النشط تلقائياً: {engine_mode}")
     binance_all, gate_all = fetch_all_tickers()
     funding_map = fetch_funding_rates_map()
     process_telegram_commands(state, binance_all, gate_all, regime, funding_map)
@@ -2015,6 +2104,7 @@ def main():
     now_ts = int(time.time())
     state["loss_blacklist"] = {k: v for k, v in state.get("loss_blacklist", {}).items() if int(v) > now_ts}
 
+    cleanup_non_compliant_active_trades(state, binance_all, gate_all)
     monitor_active_trades(state, binance_all, gate_all)
     process_news_driven_trades(state, force_manual=False, binance_all=binance_all, gate_all=gate_all, regime=regime, funding_map=funding_map)
 
@@ -2088,30 +2178,44 @@ def main():
                 candidates.append(res)
 
     candidates.sort(key=lambda x: (x["score"], x["taker_buy_pct"], x["twap_clusters"]), reverse=True)
-    top_candidates = candidates[:8]
+    top_candidates = candidates[:10]
 
     confirmed_candidates = []
     for c in top_candidates:
         ctx = check_4h_dual(c["base"], c["primary_exchange"], engine_mode)
+        if not ctx["ok_4h"]:
+            continue
+        allowed, shariah_reason, shariah_info = auto_verify_coin_shariah(state, c["base"], use_ai_for_unknown=True)
+        if not allowed:
+            log.info(f"🛡️ استبعاد {c['base']} تلقائياً بالفلتر الشرعي: {shariah_reason}")
+            continue
         c.update(ctx)
-        if ctx["ok_4h"]:
-            confirmed_candidates.append(c)
+        c["project_name"] = shariah_info.get("project_name", c["base"])
+        c["sector_ar"] = shariah_info.get("sector_ar", "تقنية")
+        confirmed_candidates.append(c)
 
     log.info(
-        f"قمع الفلترة V19.6 ({engine_mode}): مسح {len(scan_batch)} -> فني 1H: {len(stage1_passed)} -> "
-        f"حيتان (≥{req_whale:.1f}%): {len(candidates)} -> تأكيد 4H: {len(confirmed_candidates)}"
+        f"قمع الفلترة V19.7 ({engine_mode}): مسح {len(scan_batch)} -> فني 1H: {len(stage1_passed)} -> "
+        f"حيتان (≥{req_whale:.1f}%): {len(candidates)} -> شرعي + 4H: {len(confirmed_candidates)}"
     )
 
     if state.get("force_scan_report"):
         state["force_scan_report"] = False
         all_analyzed.sort(key=lambda x: (x["score"], x["taker_buy_pct"]), reverse=True)
-        top_watch = all_analyzed[:3]
+        top_watch = []
+        for w in all_analyzed:
+            ok_s, _, s_inf = auto_verify_coin_shariah(state, w["base"], use_ai_for_unknown=False)
+            if ok_s:
+                w["sector_ar"] = s_inf.get("sector_ar", "تقنية")
+                top_watch.append(w)
+            if len(top_watch) >= 3:
+                break
         eng_ar = "🧲 محرك القيعان" if engine_mode == "DIP_HUNTER" else "🚀 محرك الزخم"
         if top_watch:
-            w_lines = [f"🔎 <b>تقرير الفحص الفوري ({eng_ar}) — أقوى 3 فرص الآن:</b>\n"]
+            w_lines = [f"🔎 <b>تقرير الفحص الفوري ({eng_ar}) — أقوى 3 فرص مباحة الآن:</b>\n"]
             for i, w in enumerate(top_watch, 1):
                 w_lines.append(
-                    f"{i}) <b>{w['base']}/USDT ({w['primary_exchange']})</b> — التقييم: <b>{w['score']}/100</b>\n"
+                    f"{i}) <b>{w['base']}/USDT ({w['primary_exchange']})</b> — التقييم: <b>{w['score']}/100</b> | القطاع: <b>{html.escape(str(w.get('sector_ar', 'تقنية')))}</b>\n"
                     f"   • السعر: <code>{w['price']}</code> (<b>{w['chg_24h']:+.1f}%</b>) | RSI: <b>{w['rsi']}</b> | شراء فوري: <b>{w['taker_buy_pct']}%</b>\n"
                     f"   • {w['setup_summary']}"
                 )
@@ -2208,7 +2312,7 @@ def main():
         state["last_signal_created_ts"] = now_ts
         mode_txt = "🧲 محرك صيد القيعان (سوق هابط/عرضي)" if engine_mode == "DIP_HUNTER" else "🚀 محرك الزخم والاختراقات (ترند صاعد)"
         lines = [
-            f"🎯 <b>رادار القناص الهجين V19.6 (Binance + Gate.io) — أقوى ({len(valid_signals)}) فرص</b>",
+            f"🎯 <b>رادار القناص الهجين V19.7 (Binance + Gate.io) — أقوى ({len(valid_signals)}) فرص</b>",
             f"⚙️ المحرك النشط تلقائياً: <b>{mode_txt}</b> | الخوف والطمع: <b>{regime['fng_val']}</b>",
             f"₿ البيتكوين: <b>{regime['btc_price']:,.0f}$</b> (24س: {regime['btc_24h']:+.2f}% | 1س: {regime['btc_1h']:+.2f}%)",
             f"💰 رأس المال: <b>{cap:,.0f}$</b> | المخاطرة: <b>{risk_pct}%</b>\n",
@@ -2218,9 +2322,11 @@ def main():
             base = c["base"]
             exch = c["primary_exchange"]
             f_txt = f"<b>{c['funding_rate_pct']:+.4f}%</b>" if c.get("funding_rate_pct") is not None else "<b>Spot فقط</b>"
+            proj_label = f"{html.escape(str(c.get('project_name', base)))} ({html.escape(str(c.get('sector_ar', 'تقنية')))})"
 
             lines.append(
                 f"<b>{idx}) 💎 {base}/USDT | ⭐ القناعة: {sig['confidence']}/10 | 📈 التقييم: {c['score']}/100</b>\n"
+                f"🕌 <b>الفحص الشرعي التلقائي:</b> ✅ مباحة النشاط | المشروع: <b>{proj_label}</b>\n"
                 f"🟢 {html.escape(str(sig.get('risk_level', 'فرصة هجينة متوازنة')))}\n"
                 f"💡 <b>الاستراتيجية:</b> {html.escape(str(sig.get('strategy', engine_mode)))}\n"
                 f"🏦 <b>المنصة:</b> {c['platforms']} (الرصد من <b>{exch}</b>) | سيولة: <b>{c['total_vol_m']} مليون $</b> | سبريد: <b>{c['spread_pct']}%</b>\n"
@@ -2284,7 +2390,7 @@ def main():
             })
         send_telegram("\n".join(lines))
 
-    log.info(f"انتهت الدورة V19.6 ({engine_mode}) | طلبات Gemini: {GEMINI_CALL_COUNT} | إشارات مرسلة: {len(valid_signals)} | الوقت: {round(time.time() - start_t, 1)}ث")
+    log.info(f"انتهت الدورة V19.7 ({engine_mode}) | طلبات Gemini: {GEMINI_CALL_COUNT} | إشارات مرسلة: {len(valid_signals)} | الوقت: {round(time.time() - start_t, 1)}ث")
     save_state(state)
 
 
