@@ -37,3 +37,4 @@ timestamp,event,base,exchange,strategy,confidence,tech_score,adx,mfi,rsi,taker_b
 2026-11-26 01:30,CLOSE,BEAT,Gate.io,DIP_HUNTER: Dual-Engine Adaptive Setup,,79,24.0,19.5,23.8,68.5,0.06288,0.06609,0.06753,0.06059,0.0655,True,WIN_PROTECTED,3.93
 2026-11-26 04:00,CLOSE,AVGOB,Binance,DIP_HUNTER: Dual-Engine Adaptive Setup,,78,24.0,5.4,26.6,63.8,289.48,303.26,309.46,279.64,299.45,True,MANUAL_CLOSE,4.93
 2026-11-26 04:30,CLOSE,SNDKB,Binance,DIP_HUNTER: Dual-Engine Adaptive Setup,,66,24.0,15.8,32.5,57.5,71.26,76.95,79.5105,67.2,74.978,True,MANUAL_CLOSE,6.46
+2026-11-26 06:30,OPEN,LINK,Binance,NEWS_SNIPER: اعتماد مؤسسي,8,80,32.9,92.6,67.1,49.7,9.241,9.9282,10.2374,8.732,8.732,False,,
