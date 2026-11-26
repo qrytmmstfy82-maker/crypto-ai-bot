@@ -194,7 +194,6 @@
     "SNDKB": 1795631420
   },
   "loss_blacklist": {
-    "GENIUS": 1795656617,
     "MANTA": 1795665618,
     "UAI": 1795692618,
     "NIL": 1795698021,
@@ -499,10 +498,10 @@
       "exchange": "Binance",
       "strategy": "DIP_HUNTER: Dual-Engine Adaptive Setup",
       "entry": 289.48,
-      "highest_price": 304.14,
+      "highest_price": 304.82,
       "tp1": 303.26,
       "tp2": 309.46,
-      "sl": 298.66,
+      "sl": 299.45,
       "sl_initial": 279.64,
       "atr_val": 3.20928571,
       "pos_usd": 1000.0,
