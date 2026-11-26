@@ -994,7 +994,7 @@ def process_telegram_commands(state, binance_all=None, gate_all=None, regime=Non
             send_telegram("▶️ <b>تم استئناف عمل القناص الهجين V19.8 بالكامل.</b>")
         elif cmd == "/scan":
             state["force_scan_report"] = True
-            send_telegram("🔎 <b>تم استلام طلب الفحص الفوري!</b>\nسيتم فحص العملات النشطة بالمحرك المناسب وإرسال أقوى 3 فرص الآن.")
+            send_telegram("🔎 <b>تم استلام طلب الفحص والتشخيص الفوري!</b>\nسيتم فحص السوق الآن وتوضيح أقرب الفرص وأسباب الانتظار.")
         elif cmd == "/check":
             if len(parts) < 2:
                 send_telegram("⚠️ اكتب رمز العملة لفحص مشروعها وحكمها الشرعي مثل: <code>/check BEAT</code>")
@@ -1110,7 +1110,7 @@ def process_telegram_commands(state, binance_all=None, gate_all=None, regime=Non
                 "• <code>/news</code> — فحص أخبار العملات الصاعدة وتحليلها الآن\n"
                 "• <code>/news off</code> | <code>/news on</code> — إيقاف/تفعيل قناص الأخبار التلقائي\n"
                 "• <code>/stats</code> — إحصائيات النجاح لكل منصة واستراتيجية\n"
-                "• <code>/scan</code> — فحص فوري لأقوى 3 فرص الآن\n"
+                "• <code>/scan</code> — فحص وتشخيص فوري لحالة السوق وأقرب الفرص\n"
                 "• <code>/close BTC</code> — إغلاق صفقة يدوياً\n"
                 "• <code>/capital 6000</code> — تعديل رأس المال\n"
                 "• <code>/pause</code> | <code>/resume</code> — إيقاف/استئناف العمل\n"
@@ -2217,18 +2217,38 @@ def main():
                 top_watch.append(w)
             if len(top_watch) >= 3:
                 break
+
         eng_ar = "🧲 محرك القيعان" if engine_mode == "DIP_HUNTER" else "🚀 محرك الزخم"
+        diag_header = (
+            f"🔎 <b>تقرير الفحص الفوري والتشخيص ({eng_ar})</b>\n"
+            f"• <b>حالة السوق:</b> الخوف والطمع <b>{regime['fng_val']}</b> | BTC: <b>{regime['btc_price']:,.0f}$</b>\n"
+            f"• <b>نتيجة الغربلة:</b> فحص <b>{len(scan_batch)}</b> عملة ← نجح فنياً <b>{len(stage1_passed)}</b> ← عدّى الحيتان <b>{len(candidates)}</b> ← جاهز بالكامل <b>{len(confirmed_candidates)}</b>\n\n"
+        )
+
         if top_watch:
-            w_lines = [f"🔎 <b>تقرير الفحص الفوري ({eng_ar}) — أقوى 3 فرص مباحة الآن:</b>\n"]
+            w_lines = [diag_header + "📋 <b>أقرب 3 عملات مباحة وسبب عدم إرسالها كصفقة:</b>\n"]
             for i, w in enumerate(top_watch, 1):
+                reasons = []
+                if w["taker_buy_pct"] < req_whale:
+                    reasons.append(f"شراء الحيتان <b>{w['taker_buy_pct']}%</b> (المطلوب ≥ {req_whale:.1f}%)")
+                if w["spread_pct"] > MAX_SPREAD_PCT:
+                    reasons.append(f"السبريد مرتفع <b>{w['spread_pct']}%</b>")
+                ctx_check = check_4h_dual(w["base"], w["primary_exchange"], engine_mode)
+                if not ctx_check["ok_4h"]:
+                    reasons.append(f"فريم 4 ساعات غير داعم ({ctx_check['context_4h']})")
+                why_txt = " + ".join(reasons) if reasons else "بانتظار تأكيد الذكاء الاصطناعي ونقطة دخول آمنة"
+
                 w_lines.append(
-                    f"{i}) <b>{w['base']}/USDT ({w['primary_exchange']})</b> — التقييم: <b>{w['score']}/100</b> | القطاع: <b>{html.escape(str(w.get('sector_ar', 'تقنية')))}</b>\n"
+                    f"{i}) <b>{w['base']}/USDT ({w['primary_exchange']})</b> — التقييم: <b>{w['score']}/100</b>\n"
                     f"   • السعر: <code>{w['price']}</code> (<b>{w['chg_24h']:+.1f}%</b>) | RSI: <b>{w['rsi']}</b> | شراء فوري: <b>{w['taker_buy_pct']}%</b>\n"
-                    f"   • {w['setup_summary']}"
+                    f"   • <b>سبب الانتظار:</b> {why_txt}"
                 )
             send_telegram("\n".join(w_lines))
         else:
-            send_telegram(f"🔎 <b>تقرير الفحص الفوري ({eng_ar}):</b> لا توجد عملات حققت شروط المحرك النشط في هذه اللحظة.")
+            send_telegram(
+                diag_header +
+                "⚠️ <b>السبب:</b> السوق في حالة ركود/ترقّب شديد، ولم تصل أي عملة مباحة حتى للتقييم الفني المبدئي في هذه اللحظة."
+            )
 
     if not can_trade:
         save_state(state)
@@ -2403,3 +2423,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
