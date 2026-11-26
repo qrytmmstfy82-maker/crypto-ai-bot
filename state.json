@@ -5,7 +5,7 @@
   "force_scan_report": false,
   "capital_usd": 5000.0,
   "risk_pct": 1.5,
-  "last_update_id": 508938824,
+  "last_update_id": 508938825,
   "last_daily_report_date": "2026-11-25",
   "last_gemini_alert_ts": 1795638632,
   "last_signal_created_ts": 1795653021,
@@ -243,7 +243,7 @@
   },
   "strategy_stats": {
     "DIP_HUNTER: Dual-Engine Adaptive Setup": {
-      "wins": 8,
+      "wins": 9,
       "losses": 7
     },
     "DIP_HUNTER: Dual-Engine Adaptive Setup (Dip Hunter)": {
@@ -253,7 +253,7 @@
   },
   "exchange_stats": {
     "Binance": {
-      "wins": 4,
+      "wins": 5,
       "losses": 6
     },
     "Gate.io": {
@@ -505,35 +505,22 @@
       "entry_score": 78,
       "closed_at": "2026-11-26 04:00",
       "evaluated": true
-    }
-  ],
-  "active_trades": [
+    },
     {
       "base": "SNDKB",
       "exchange": "Binance",
       "strategy": "DIP_HUNTER: Dual-Engine Adaptive Setup",
-      "entry": 71.26,
-      "highest_price": 76.98,
-      "tp1": 76.95,
-      "tp2": 79.5105,
-      "sl": 74.978,
-      "sl_initial": 67.2,
-      "atr_val": 1.99857143,
-      "pos_usd": 1000.0,
-      "entry_adx": 24.0,
-      "entry_mfi": 15.8,
+      "tp1_hit": true,
+      "outcome": "MANUAL_CLOSE",
+      "pnl_pct": 6.46,
       "entry_rsi": 32.5,
       "entry_whale": 57.5,
       "entry_score": 66,
-      "be_hit": true,
-      "tp1_hit": true,
-      "tp2_hit": false,
-      "whale_warned": false,
-      "opened_ts": 1795631420,
-      "opened_at": "2026-11-25 20:30",
-      "missing_ticks": 0
+      "closed_at": "2026-11-26 04:30",
+      "evaluated": true
     }
   ],
+  "active_trades": [],
   "pending_scan": [],
   "self_rules": [
     "اشترط توافق ADX > 22 مع MFI > 50 واتجاه 1H+4H وسيولة حيتان حقيقية، وتجنب قمم البولينجر ونزيف البيتكوين."
