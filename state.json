@@ -8,7 +8,7 @@
   "last_update_id": 508938839,
   "last_daily_report_date": "2026-11-27",
   "last_gemini_alert_ts": 1795638632,
-  "last_signal_created_ts": 1795840220,
+  "last_signal_created_ts": 1795851018,
   "last_tuning_ts": 1795773623,
   "seen_news_links": [
     "https://cryptoslate.com/tether-lemon-deal-backs-a-wallet-that-turns-bank-dollars-into-usdt/",
@@ -238,7 +238,8 @@
     "BNB": 1795730425,
     "MMT": 1795766420,
     "PI": 1795795220,
-    "BAT": 1795795220
+    "BAT": 1795795220,
+    "MEGA": 1795851018
   },
   "loss_blacklist": {
     "WPAY": 1795892420
@@ -495,6 +496,15 @@
       "project_summary_ar": "منصة للتداول الاجتماعي وإدارة الأصول اللامركزية تعتمد على بروتوكولات الحوكمة والزراعة الربحية.",
       "reason_ar": "يتضمن المشروع آليات 'الزراعة الربحية' (Farming) وخدمات التأمين على الودائع التي غالباً ما تعتمد على عقود الإقراض والاقتراض الربوي، بالإضافة إلى طبيعة التداول الاجتماعي التي قد تشبه المراهنات في بعض جوانبها.",
       "ts": 1795849253
+    },
+    "ZK": {
+      "allowed": true,
+      "verdict": "HALAL",
+      "project_name": "ZKsync",
+      "sector_ar": "منصات العقود الذكية وتقنيات الطبقة الثانية",
+      "project_summary_ar": "بروتوكول طبقة ثانية لإيثيريوم يستخدم تقنية إثبات المعرفة الصفرية لزيادة سرعة المعاملات وخفض تكلفتها.",
+      "reason_ar": "المشروع يركز على تطوير البنية التحتية للشبكات وتوسيع نطاق إيثيريوم، ولا يتضمن أنشطة محرمة كالقمار أو الربا أو المحتوى غير الأخلاقي.",
+      "ts": 1795851024
     }
   },
   "tuning": {
@@ -923,6 +933,30 @@
       "opened_ts": 1795795220,
       "opened_at": "2026-11-27 18:00",
       "missing_ticks": 0
+    },
+    {
+      "base": "MEGA",
+      "exchange": "Binance",
+      "strategy": "DIP_HUNTER: Dual-Engine Adaptive Setup (Dip Hunter)",
+      "entry": 0.03783,
+      "highest_price": 0.03783,
+      "tp1": 0.0393,
+      "tp2": 0.0408,
+      "sl": 0.03679,
+      "sl_initial": 0.03679,
+      "atr_val": 0.00053429,
+      "pos_usd": 1000.0,
+      "entry_adx": 24.0,
+      "entry_mfi": 33.0,
+      "entry_rsi": 27.8,
+      "entry_whale": 56.1,
+      "entry_score": 83,
+      "be_hit": false,
+      "tp1_hit": false,
+      "tp2_hit": false,
+      "whale_warned": false,
+      "opened_ts": 1795851018,
+      "opened_at": "2026-11-28 09:30"
     }
   ],
   "pending_scan": [],
