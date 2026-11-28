@@ -42,18 +42,18 @@ FNG_API = clean_url("https://api.alternative.me/fng/?limit=1")
 COINGECKO_API = clean_url("https://api.coingecko.com/api/v3")
 
 NEWS_FEEDS = [
+    ("The Block", "https://www.theblock.co/rss.xml"),
     ("CoinDesk", "https://www.coindesk.com/arc/outboundfeeds/rss/"),
     ("Cointelegraph", "https://cointelegraph.com/rss"),
     ("Decrypt", "https://decrypt.co/feed"),
     ("CryptoSlate", "https://cryptoslate.com/feed/"),
-    ("NewsBTC", "https://www.newsbtc.com/feed/"),
 ]
 
 DEFAULT_CAPITAL_USD = 5000.0
 RISK_PER_TRADE_PCT = 1.0
 MAX_POSITION_PCT = 20.0
 MAX_TOTAL_EXPOSURE_PCT = 65.0
-MIN_VOLUME_USD = 250_000
+MIN_VOLUME_USD = 500_000
 MAX_SCAN_COINS = 450
 MAX_SPREAD_PCT = 0.25
 MAX_FUNDING_RATE_PCT = 0.06
@@ -141,6 +141,8 @@ def default_state():
         "last_update_id": 0,
         "last_daily_report_date": "",
         "last_gemini_alert_ts": 0,
+        "last_trusted_news_alert": 0,
+        "last_depeg_alert": 0,
         "last_signal_created_ts": int(time.time()),
         "last_tuning_ts": 0,
         "seen_news_links": [],
@@ -151,7 +153,7 @@ def default_state():
         "strategy_stats": {},
         "exchange_stats": {"Binance": {"wins": 0, "losses": 0}, "Gate.io": {"wins": 0, "losses": 0}},
         "learning_log": [
-            "ترقية النظام إلى Sniper V19.9: فصل رادار الأخبار كمتابعة مستقلة دون فتح صفقات."
+            "ترقية النظام إلى Sniper V19.9: تفعيل درع الأخبار اللحظي ونبض المنصة (1H) وفصل رادار الأخبار."
         ],
         "past_decisions": [],
         "active_trades": [],
@@ -176,6 +178,8 @@ def load_state():
                         base[k] = v
                 base["version"] = "V19_DUAL_ENGINE"
                 base.setdefault("shariah_cache", {})
+                base.setdefault("last_trusted_news_alert", 0)
+                base.setdefault("last_depeg_alert", 0)
                 base["tuning"]["min_whale_buy_normal"] = max(50.5, min(float(base["tuning"].get("min_whale_buy_normal", 52.5)), 57.0))
                 base["tuning"]["min_whale_buy_defensive"] = max(52.5, min(float(base["tuning"].get("min_whale_buy_defensive", 55.0)), 60.0))
                 base["tuning"]["max_rsi_dip"] = max(28.0, min(float(base["tuning"].get("max_rsi_dip", 34.0)), 38.0))
@@ -513,9 +517,10 @@ def check_coin_shariah_and_project(state, symbol, binance_all=None, gate_all=Non
 def fetch_crypto_news(max_age_minutes=45):
     now_utc = datetime.now(timezone.utc)
     collected = []
+    headers = {"User-Agent": "Mozilla/5.0"}
     for source_name, feed_url in NEWS_FEEDS:
         try:
-            r = SESSION.get(clean_url(feed_url), timeout=10)
+            r = SESSION.get(clean_url(feed_url), headers=headers, timeout=10)
             if not r.ok:
                 continue
             root = ET.fromstring(r.content)
@@ -544,6 +549,19 @@ def fetch_crypto_news(max_age_minutes=45):
         except Exception as e:
             log.warning(f"تعذر جلب أخبار {source_name}: {e}")
     return collected
+
+
+def check_trusted_news_danger(news_list):
+    """يفحص عناوين المواقع الموثوقة بحثاً عن الكوارث الفعلية فقط (فك ارتباط، اختراق، إفلاس، شطب)."""
+    critical_words = (
+        "depeg", "delisting", "hack", "exploit",
+        "insolvency", "bankruptcy", "sec lawsuit", "emergency halt"
+    )
+    for item in news_list:
+        title_low = item["title"].lower()
+        if any(word in title_low for word in critical_words):
+            return True, f"[{item['source']}] {item['title']}"
+    return False, ""
 
 
 def inspect_news_coin_snapshot(state, base, b_info, g_info):
@@ -595,13 +613,14 @@ def inspect_news_coin_snapshot(state, base, b_info, g_info):
     return item, "OK"
 
 
-def process_news_driven_trades(state, force_manual=False, binance_all=None, gate_all=None):
+def process_news_driven_trades(state, raw_news=None, force_manual=False, binance_all=None, gate_all=None):
     """رادار أخبار مستقل تماماً: يرصد الخبر ويوضح وضع العملة فقط دون فتح صفقات أو إرسال أهداف."""
     if not force_manual and not state.get("news_enabled", True):
         return
 
     seen_links = set(state.get("seen_news_links", []))
-    raw_news = fetch_crypto_news(max_age_minutes=240 if force_manual else 45)
+    if raw_news is None:
+        raw_news = fetch_crypto_news(max_age_minutes=240 if force_manual else 45)
     fresh_news = [n for n in raw_news if n["link"] not in seen_links] if not force_manual else raw_news[:18]
 
     if not fresh_news:
@@ -916,10 +935,10 @@ def process_telegram_commands(state, binance_all=None, gate_all=None):
             active = state.get("active_trades", [])
             total_alloc = sum(float(tr.get("pos_usd", 0)) for tr in active)
             learn_txt = "\n".join([f"• {html.escape(r)}" for r in state.get("learning_log", [])[-3:]]) or "لم يبدأ التعديل بعد."
-            news_status = "مفعّل 🟢 (متابعة إخبارية مستقلة بدون صفقات)" if state.get("news_enabled", True) else "متوقف 🔕"
+            news_status = "مفعّل 🟢 (The Block + CoinDesk + Cointelegraph + Decrypt + CryptoSlate)" if state.get("news_enabled", True) else "متوقف 🔕"
             send_telegram(
                 f"⚡ <b>حالة القناص الهجين — Sniper V19.9 Dual-Engine</b>\n"
-                f"• الحالة: {'⏸️ متوقف مؤقتاً' if state.get('paused') else '🟢 نشط (فلتر شرعي تلقائي + قفل أرباح)'}\n"
+                f"• الحالة: {'⏸️ متوقف مؤقتاً' if state.get('paused') else '🟢 نشط (درع الأخبار اللحظي + نبض 1H + قفل أرباح)'}\n"
                 f"• الفحص الشرعي التلقائي (CoinGecko + AI): <b>مفعّل تلقائياً 100% 🛡️</b>\n"
                 f"• رادار الأخبار: <b>{news_status}</b>\n"
                 f"• رأس المال: <b>{state.get('capital_usd', DEFAULT_CAPITAL_USD):,.0f}$</b> | المخاطرة: <b>{state.get('risk_pct', RISK_PER_TRADE_PCT)}%</b>\n"
@@ -948,15 +967,28 @@ def process_telegram_commands(state, binance_all=None, gate_all=None):
 
 
 def get_market_regime():
-    btc_24h, btc_1h, btc_price, fng_val, fng_label = 0.0, 0.0, 0.0, 50, "Neutral"
+    """قراءة نبض البيتكوين والإيثريوم والعملات المستقرة على الفريم اللحظي (1H) بدون انتظار 24 ساعة."""
+    btc_24h, btc_1h, btc_price = 0.0, 0.0, 0.0
+    eth_24h, eth_1h = 0.0, 0.0
+    fng_val, fng_label = 50, "Neutral"
     btc_4h_bullish = False
+    btc_1h_bleeding = False
+    eth_1h_bleeding = False
+    stablecoin_depeg = False
+    depeg_detail = ""
+
     try:
-        r = SESSION.get(f"{BINANCE_API}/api/v3/ticker/24hr", params={"symbol": "BTCUSDT"}, timeout=10)
+        r = SESSION.get(f"{BINANCE_API}/api/v3/ticker/24hr", params={"symbols": '["BTCUSDT","ETHUSDT"]'}, timeout=10)
         if r.ok:
-            d = r.json()
-            btc_24h, btc_price = float(d.get("priceChangePercent", 0)), float(d.get("lastPrice", 0))
+            for d in r.json():
+                if d.get("symbol") == "BTCUSDT":
+                    btc_24h = float(d.get("priceChangePercent", 0))
+                    btc_price = float(d.get("lastPrice", 0))
+                elif d.get("symbol") == "ETHUSDT":
+                    eth_24h = float(d.get("priceChangePercent", 0))
     except Exception:
         pass
+
     if btc_price == 0:
         try:
             r = SESSION.get(f"{GATE_API}/spot/tickers", params={"currency_pair": "BTC_USDT"}, timeout=10)
@@ -966,15 +998,39 @@ def get_market_regime():
                 btc_24h = float(d.get("change_percentage", 0))
         except Exception:
             pass
+
+    for sym in ("BTCUSDT", "ETHUSDT"):
+        try:
+            r = SESSION.get(f"{BINANCE_API}/api/v3/klines", params={"symbol": sym, "interval": "1h", "limit": 25}, timeout=10)
+            if r.ok and len(r.json()) >= 21:
+                kl = r.json()
+                open_1h, close_1h = float(kl[-1][1]), float(kl[-1][4])
+                chg_1h = ((close_1h - open_1h) / open_1h) * 100.0 if open_1h > 0 else 0.0
+                closes_1h = [float(k[4]) for k in kl][:-1]
+                ema20_1h = calc_ema_series(closes_1h, 20)[-1]
+                is_bleeding = closes_1h[-1] < (ema20_1h * 0.99)
+                if sym == "BTCUSDT":
+                    btc_1h, btc_1h_bleeding = chg_1h, is_bleeding
+                else:
+                    eth_1h, eth_1h_bleeding = chg_1h, is_bleeding
+        except Exception:
+            pass
+
     try:
-        r = SESSION.get(f"{BINANCE_API}/api/v3/klines", params={"symbol": "BTCUSDT", "interval": "1h", "limit": 2}, timeout=10)
-        if r.ok and len(r.json()) >= 2:
-            kl = r.json()
-            open_1h, close_1h = float(kl[-1][1]), float(kl[-1][4])
-            if open_1h > 0:
-                btc_1h = ((close_1h - open_1h) / open_1h) * 100.0
+        r = SESSION.get(f"{BINANCE_API}/api/v3/ticker/price", timeout=10)
+        if r.ok:
+            stables = {"USDCUSDT", "FDUSDUSDT", "USDEUSDT", "USD1USDT", "TUSDUSDT"}
+            for item in r.json():
+                s = item.get("symbol", "")
+                if s in stables:
+                    p = float(item.get("price", 1.0))
+                    if 0 < p < 0.985:
+                        stablecoin_depeg = True
+                        depeg_detail = f"{s.replace('USDT', '')} = {p:.4f}$"
+                        break
     except Exception:
         pass
+
     try:
         r = SESSION.get(f"{BINANCE_API}/api/v3/klines", params={"symbol": "BTCUSDT", "interval": "4h", "limit": 55}, timeout=10)
         if r.ok and len(r.json()) >= 50:
@@ -983,6 +1039,7 @@ def get_market_regime():
             btc_4h_bullish = closes_4h[-1] >= ema50_btc
     except Exception:
         pass
+
     try:
         r = SESSION.get(FNG_API, timeout=8)
         if r.ok:
@@ -991,19 +1048,31 @@ def get_market_regime():
     except Exception:
         pass
 
-    is_bull_trend = btc_4h_bullish and (btc_24h > -1.5) and (btc_1h > -0.5) and (fng_val >= 28)
+    is_bull_trend = btc_4h_bullish and (btc_1h > -0.3)
     engine_mode = "MOMENTUM" if is_bull_trend else "DIP_HUNTER"
+
+    # يعتمد على الحركة اللحظية (آخر ساعة) فقط — يتفك الحظر فوراً مع أول ارتداد إيجابي
+    defensive = btc_1h_bleeding or eth_1h_bleeding or (btc_1h <= -0.5)
+    market_shock_pause = (
+        stablecoin_depeg
+        or (btc_1h <= -0.9)
+        or (eth_1h <= -1.3)
+        or (btc_1h_bleeding and eth_1h_bleeding and btc_1h < 0)
+    )
 
     return {
         "btc_price": btc_price,
         "btc_24h": btc_24h,
         "btc_1h": btc_1h,
+        "eth_24h": eth_24h,
+        "eth_1h": eth_1h,
         "btc_4h_bullish": btc_4h_bullish,
         "fng_val": fng_val,
         "fng_label": fng_label,
         "engine_mode": engine_mode,
-        "defensive": (btc_24h <= -3.0) or (fng_val <= 18),
-        "flash_crash_pause": (btc_1h <= -1.5),
+        "defensive": defensive,
+        "flash_crash_pause": market_shock_pause,
+        "depeg_detail": depeg_detail,
     }
 
 
@@ -1910,7 +1979,7 @@ def select_signals_dual_ai(state, regime, candidates):
 3. اجعل `tp1` هدف تأمين سريع بعائد للمخاطرة لا يقل عن {tuning['min_rr_ratio']}، واجعل `tp2` بداية انطلاق الموجة المفتوحة (النظام يكمّل بعد TP2 بوقف متحرك وقفل أرباح متدرج).
 4. أعط الفرص القوية فعلاً والمباحة النشاط تقييماً من 8 إلى 10، واكتب `whale_read` و `tech_read` بلغة عربية مالية واضحة دون ذكر أي أسماء متغيرات برمجية بالإنجليزية.
 
-حالة السوق: BTC {regime['btc_price']}$ (24س: {regime['btc_24h']:+.2f}% | 1س: {regime['btc_1h']:+.2f}% | 4H صاعد: {regime['btc_4h_bullish']}) | الخوف والطمع: {regime['fng_val']}
+حالة السوق: BTC {regime['btc_price']}$ (1س: {regime['btc_1h']:+.2f}% | 24س: {regime['btc_24h']:+.2f}% | ETH 1س: {regime['eth_1h']:+.2f}% | 4H صاعد: {regime['btc_4h_bullish']})
 الفرص المرشحة: {json.dumps(clean_candidates, ensure_ascii=False)}
 
 أرجع JSON بهذه البنية الدقيقة فقط:
@@ -1942,17 +2011,52 @@ def main():
 
     cleanup_non_compliant_active_trades(state, binance_all, gate_all)
     monitor_active_trades(state, binance_all, gate_all)
-    process_news_driven_trades(state, force_manual=False, binance_all=binance_all, gate_all=gate_all)
 
-    can_trade = not (state.get("paused") or regime["flash_crash_pause"] or len(state.get("active_trades", [])) >= MAX_ACTIVE_TRADES)
+    latest_news = fetch_crypto_news(max_age_minutes=45)
+    process_news_driven_trades(state, raw_news=latest_news, force_manual=False, binance_all=binance_all, gate_all=gate_all)
+
+    effective_max_trades = 2 if regime["defensive"] else MAX_ACTIVE_TRADES
+    can_trade = not (
+        state.get("paused")
+        or regime["flash_crash_pause"]
+        or len(state.get("active_trades", [])) >= effective_max_trades
+    )
+
+    # درع الأخبار الموثوقة اللحظي: يوقف الشراء فقط إذا ظهر خبر كارثي مع هبوط في الساعة الحالية (1H)
+    news_danger, danger_msg = check_trusted_news_danger(latest_news)
+    if news_danger and regime["btc_1h"] <= -0.4:
+        can_trade = False
+        last_alert = int(state.get("last_trusted_news_alert", 0))
+        if now_ts - last_alert > 7200:
+            send_telegram(
+                f"🛡️ <b>تفعيل درع الأخبار اللحظي (إيقاف الشراء مؤقتاً):</b>\n"
+                f"• <b>الخبر المرصود:</b> {html.escape(danger_msg)}\n"
+                f"• <b>حركة البيتكوين اللحظية (1س):</b> {regime['btc_1h']:+.2f}% | سيعود البوت تلقائياً فور ظهور أول ارتداد أخضر."
+            )
+            state["last_trusted_news_alert"] = now_ts
+
+    # تنبيه فك ارتباط عملة مستقرة على المنصة
+    if regime.get("depeg_detail"):
+        can_trade = False
+        last_depeg = int(state.get("last_depeg_alert", 0))
+        if now_ts - last_depeg > 7200:
+            send_telegram(
+                f"🚨 <b>تحذير طارئ — فك ارتباط عملة مستقرة على المنصة:</b>\n"
+                f"• <b>المرصود:</b> {html.escape(regime['depeg_detail'])}\n"
+                f"• تم إيقاف فتح أي صفقات جديدة تلقائياً لحين عودة الاستقرار."
+            )
+            state["last_depeg_alert"] = now_ts
+
     evolve_bot_mathematically(state, allow_loosen=can_trade)
     send_daily_scorecard_if_due(state)
 
     binance_active = {k: v for k, v in binance_all.items() if v["vol_usd"] >= MIN_VOLUME_USD}
     gate_active = {k: v for k, v in gate_all.items() if v["vol_usd"] >= MIN_VOLUME_USD}
 
-    log.info(f"BTC: {regime['btc_price']:,.0f}$ (24س: {regime['btc_24h']:+.2f}% | 1س: {regime['btc_1h']:+.2f}% | 4H صاعد: {regime['btc_4h_bullish']}) | الخوف والطمع: {regime['fng_val']} | المحرك: {engine_mode}")
-    log.info(f"العملات النشطة المتاحة للتداول (سيولة ≥ 250K$) — Binance: {len(binance_active)} | Gate.io: {len(gate_active)}")
+    log.info(
+        f"BTC: {regime['btc_price']:,.0f}$ (1س: {regime['btc_1h']:+.2f}% | 24س: {regime['btc_24h']:+.2f}% | ETH 1س: {regime['eth_1h']:+.2f}%) | المحرك: {engine_mode}"
+    )
+    log.info(f"العملات النشطة المتاحة للتداول (سيولة ≥ 500K$) — Binance: {len(binance_active)} | Gate.io: {len(gate_active)}")
 
     if not can_trade and not state.get("force_scan_report"):
         save_state(state)
@@ -2048,9 +2152,10 @@ def main():
                 break
 
         eng_ar = "🧲 محرك القيعان" if engine_mode == "DIP_HUNTER" else "🚀 محرك الزخم"
+        pause_note = " | ⏸️ درع الحماية اللحظي مفعّل بسبب هبوط الساعة الحالية" if not can_trade else ""
         diag_header = (
             f"🔎 <b>تقرير الفحص الفوري والتشخيص ({eng_ar})</b>\n"
-            f"• <b>حالة السوق:</b> الخوف والطمع <b>{regime['fng_val']}</b> | BTC: <b>{regime['btc_price']:,.0f}$</b>\n"
+            f"• <b>حالة السوق اللحظية:</b> BTC: <b>{regime['btc_price']:,.0f}$</b> (1س: {regime['btc_1h']:+.2f}%) | ETH 1س: <b>{regime['eth_1h']:+.2f}%</b>{pause_note}\n"
             f"• <b>نتيجة الغربلة:</b> فحص <b>{len(scan_batch)}</b> عملة ← نجح فنياً <b>{len(stage1_passed)}</b> ← عدّى الحيتان <b>{len(candidates)}</b> ← جاهز بالكامل <b>{len(confirmed_candidates)}</b>\n\n"
         )
 
@@ -2058,6 +2163,8 @@ def main():
             w_lines = [diag_header + "📋 <b>أقرب 3 عملات مباحة وسبب عدم إرسالها كصفقة:</b>\n"]
             for i, w in enumerate(top_watch, 1):
                 reasons = []
+                if not can_trade:
+                    reasons.append("درع حماية السوق/الأخبار يوقف الدخول حالياً")
                 if w["taker_buy_pct"] < req_whale:
                     reasons.append(f"شراء الحيتان <b>{w['taker_buy_pct']}%</b> (المطلوب ≥ {req_whale:.1f}%)")
                 if w["spread_pct"] > MAX_SPREAD_PCT:
@@ -2088,7 +2195,10 @@ def main():
         log.info("Gemini لم يرجع إشارات للعملات المرشحة في هذه الدورة.")
 
     min_conf = 8
-    max_picks = MAX_NEW_PICKS_BULL if engine_mode == "MOMENTUM" else MAX_NEW_PICKS_DIP
+    if regime["defensive"]:
+        max_picks = 1
+    else:
+        max_picks = MAX_NEW_PICKS_BULL if engine_mode == "MOMENTUM" else MAX_NEW_PICKS_DIP
     valid_signals, cand_map = [], {c["base"]: c for c in confirmed_candidates}
 
     cap = float(state.get("capital_usd", DEFAULT_CAPITAL_USD))
@@ -2170,7 +2280,7 @@ def main():
         lines = [
             f"🎯 <b>رادار القناص الهجين V19.9 (Binance + Gate.io) — أقوى ({len(valid_signals)}) فرص</b>",
             f"⚙️ المحرك النشط تلقائياً: <b>{mode_txt}</b> | الخوف والطمع: <b>{regime['fng_val']}</b>",
-            f"₿ البيتكوين: <b>{regime['btc_price']:,.0f}$</b> (24س: {regime['btc_24h']:+.2f}% | 1س: {regime['btc_1h']:+.2f}%)",
+            f"₿ البيتكوين: <b>{regime['btc_price']:,.0f}$</b> (1س: {regime['btc_1h']:+.2f}% | 24س: {regime['btc_24h']:+.2f}%) | ETH 1س: <b>{regime['eth_1h']:+.2f}%</b>",
             f"💰 رأس المال: <b>{cap:,.0f}$</b> | المخاطرة: <b>{risk_pct}%</b>\n",
         ]
         now_str = datetime.now(CAIRO_TZ).strftime("%Y-%m-%d %H:%M")
