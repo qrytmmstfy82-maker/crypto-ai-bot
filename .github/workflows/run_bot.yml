@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: sniper-bot-run
@@ -36,16 +36,6 @@ jobs:
           CHAT_ID: ${{ secrets.CHAT_ID }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ secrets.GEMINI_MODEL }}
+          GIST_ID: ${{ secrets.GIST_ID }}
+          GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
         run: python bot.py
-
-      - name: Commit and push updated state & CSV
-        run: |
-          git config user.name "actions-user"
-          git config user.email "actions-user@users.noreply.github.com"
-          if [ -f state.json ]; then git add -f state.json; fi
-          if [ -f signals_history.csv ]; then git add -f signals_history.csv; fi
-          if ! git diff --cached --quiet; then
-            git commit -m "Update bot state"
-            git pull --rebase origin main
-            git push origin main
-          fi
