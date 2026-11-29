@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import os
+import io
 import csv
 import time
 import html
@@ -15,6 +16,9 @@ from requests.adapters import HTTPAdapter
 TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN", "").strip()
 CHAT_ID = os.environ.get("CHAT_ID", "").strip()
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+GIST_ID = os.environ.get("GIST_ID", "").strip()
+GIST_TOKEN = os.environ.get("GIST_TOKEN", "").strip()
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATE_FILE = os.environ.get("STATE_FILE") or os.path.join(BASE_DIR, "state.json")
 HISTORY_CSV_FILE = os.path.join(BASE_DIR, "signals_history.csv")
@@ -116,6 +120,7 @@ SESSION.mount("http://", HTTPAdapter(pool_connections=10, pool_maxsize=10, max_r
 SESSION.headers.update({"User-Agent": "SniperV19DualEngine/1.9"})
 GEMINI_CALL_COUNT = 0
 COINGECKO_CACHE = {}
+GIST_CSV_BUFFER = ""
 
 
 def format_price_smart(price):
@@ -160,39 +165,94 @@ def default_state():
     }
 
 
+def _apply_state_migrations(base, data):
+    is_old_version = data.get("version") != "V19_DUAL_ENGINE"
+    for k, v in data.items():
+        if k == "tuning":
+            if is_old_version:
+                base["tuning"] = dict(DEFAULT_TUNING)
+            elif isinstance(v, dict):
+                base["tuning"].update(v)
+        else:
+            base[k] = v
+    base["version"] = "V19_DUAL_ENGINE"
+    base.setdefault("shariah_cache", {})
+    base.setdefault("last_trusted_news_alert", 0)
+    base.setdefault("last_depeg_alert", 0)
+    base["tuning"]["min_whale_buy_normal"] = max(50.5, min(float(base["tuning"].get("min_whale_buy_normal", 52.5)), 57.0))
+    base["tuning"]["min_whale_buy_defensive"] = max(52.5, min(float(base["tuning"].get("min_whale_buy_defensive", 55.0)), 60.0))
+    base["tuning"]["max_rsi_dip"] = max(28.0, min(float(base["tuning"].get("max_rsi_dip", 34.0)), 38.0))
+    base["tuning"]["max_bb_pos_dip"] = max(12.0, min(float(base["tuning"].get("max_bb_pos_dip", 20.0)), 26.0))
+    base["tuning"]["max_rsi_mom"] = max(58.0, min(float(base["tuning"].get("max_rsi_mom", 63.0)), 66.0))
+    base["tuning"]["min_score"] = max(55, min(int(base["tuning"].get("min_score", 60)), 68))
+    base["tuning"]["min_rr_ratio"] = max(1.25, min(float(base["tuning"].get("min_rr_ratio", 1.35)), 1.60))
+    return base
+
+
 def load_state():
+    global GIST_CSV_BUFFER
     base = default_state()
+
+    if GIST_ID and GIST_TOKEN:
+        try:
+            r = SESSION.get(
+                f"https://api.github.com/gists/{GIST_ID}",
+                headers={"Authorization": f"Bearer {GIST_TOKEN}", "Accept": "application/vnd.github+json"},
+                timeout=12
+            )
+            if r.ok:
+                files = r.json().get("files", {})
+                if "signals_history.csv" in files:
+                    GIST_CSV_BUFFER = files["signals_history.csv"].get("content", "")
+                if "state.json" in files:
+                    raw_content = files["state.json"].get("content", "").strip()
+                    if raw_content:
+                        data = json.loads(raw_content)
+                        if isinstance(data, dict) and data:
+                            return _apply_state_migrations(base, data)
+                if os.path.exists(STATE_FILE):
+                    with open(STATE_FILE, "r", encoding="utf-8") as f:
+                        local_data = json.load(f)
+                    if isinstance(local_data, dict):
+                        return _apply_state_migrations(base, local_data)
+                return base
+            else:
+                log.warning(f"تعذر قراءة Secret Gist (HTTP {r.status_code})")
+        except Exception as e:
+            log.warning(f"خطأ أثناء قراءة Secret Gist ({type(e).__name__}: {e})")
+
     if os.path.exists(STATE_FILE):
         try:
             with open(STATE_FILE, "r", encoding="utf-8") as f:
                 data = json.load(f)
             if isinstance(data, dict):
-                is_old_version = data.get("version") != "V19_DUAL_ENGINE"
-                for k, v in data.items():
-                    if k == "tuning":
-                        if is_old_version:
-                            base["tuning"] = dict(DEFAULT_TUNING)
-                        elif isinstance(v, dict):
-                            base["tuning"].update(v)
-                    else:
-                        base[k] = v
-                base["version"] = "V19_DUAL_ENGINE"
-                base.setdefault("shariah_cache", {})
-                base.setdefault("last_trusted_news_alert", 0)
-                base.setdefault("last_depeg_alert", 0)
-                base["tuning"]["min_whale_buy_normal"] = max(50.5, min(float(base["tuning"].get("min_whale_buy_normal", 52.5)), 57.0))
-                base["tuning"]["min_whale_buy_defensive"] = max(52.5, min(float(base["tuning"].get("min_whale_buy_defensive", 55.0)), 60.0))
-                base["tuning"]["max_rsi_dip"] = max(28.0, min(float(base["tuning"].get("max_rsi_dip", 34.0)), 38.0))
-                base["tuning"]["max_bb_pos_dip"] = max(12.0, min(float(base["tuning"].get("max_bb_pos_dip", 20.0)), 26.0))
-                base["tuning"]["max_rsi_mom"] = max(58.0, min(float(base["tuning"].get("max_rsi_mom", 63.0)), 66.0))
-                base["tuning"]["min_score"] = max(55, min(int(base["tuning"].get("min_score", 60)), 68))
-                base["tuning"]["min_rr_ratio"] = max(1.25, min(float(base["tuning"].get("min_rr_ratio", 1.35)), 1.60))
+                return _apply_state_migrations(base, data)
         except Exception as e:
             log.warning(f"تعذر قراءة الذاكرة ({type(e).__name__}: {e})")
     return base
 
 
 def save_state(state):
+    global GIST_CSV_BUFFER
+    if GIST_ID and GIST_TOKEN:
+        try:
+            files_payload = {
+                "state.json": {"content": json.dumps(state, ensure_ascii=False, indent=2)}
+            }
+            if GIST_CSV_BUFFER:
+                files_payload["signals_history.csv"] = {"content": GIST_CSV_BUFFER}
+            r = SESSION.patch(
+                f"https://api.github.com/gists/{GIST_ID}",
+                headers={"Authorization": f"Bearer {GIST_TOKEN}", "Accept": "application/vnd.github+json"},
+                json={"files": files_payload},
+                timeout=15
+            )
+            if r.ok:
+                return
+            log.warning(f"فشل الحفظ في Secret Gist (HTTP {r.status_code})")
+        except Exception as e:
+            log.error(f"خطأ أثناء الحفظ في Secret Gist ({type(e).__name__}: {e})")
+
     tmp_file = f"{STATE_FILE}.tmp"
     try:
         with open(tmp_file, "w", encoding="utf-8") as f:
@@ -203,11 +263,24 @@ def save_state(state):
 
 
 def append_csv_history(row_dict):
+    global GIST_CSV_BUFFER
     fieldnames = [
         "timestamp", "event", "base", "exchange", "strategy", "confidence",
         "tech_score", "adx", "mfi", "rsi", "taker_buy_pct",
         "entry", "tp1", "tp2", "sl_initial", "sl_final", "tp1_hit", "outcome", "pnl_pct"
     ]
+    if GIST_ID and GIST_TOKEN:
+        try:
+            out = io.StringIO()
+            writer = csv.DictWriter(out, fieldnames=fieldnames)
+            if not GIST_CSV_BUFFER.strip():
+                writer.writeheader()
+            writer.writerow({k: row_dict.get(k, "") for k in fieldnames})
+            GIST_CSV_BUFFER += out.getvalue()
+            return
+        except Exception as e:
+            log.warning(f"تعذر التدوين في سجل Gist ({type(e).__name__}: {e})")
+
     try:
         file_exists = os.path.exists(HISTORY_CSV_FILE)
         with open(HISTORY_CSV_FILE, "a", newline="", encoding="utf-8") as f:
@@ -245,6 +318,7 @@ def fetch_coingecko_profile(symbol):
                     profile["categories"] = [c for c in (c_data.get("categories") or []) if c]
                     raw_desc = (c_data.get("description") or {}).get("en", "")
                     profile["description"] = raw_desc[:900]
+        time.sleep(1.0)
     except Exception as e:
         log.warning(f"تعذر جلب بيانات CoinGecko لـ {sym}: {e}")
 
@@ -356,7 +430,21 @@ def cleanup_non_compliant_active_trades(state, binance_all, gate_all):
 
 def build_stats_report(state):
     closed_rows = []
-    if os.path.exists(HISTORY_CSV_FILE):
+    if GIST_CSV_BUFFER.strip():
+        try:
+            reader = csv.DictReader(io.StringIO(GIST_CSV_BUFFER))
+            for row in reader:
+                if row.get("event") == "CLOSE" and row.get("pnl_pct") not in (None, ""):
+                    closed_rows.append({
+                        "base": row.get("base", ""),
+                        "exchange": row.get("exchange", "Binance"),
+                        "strategy": row.get("strategy", "Dual Engine"),
+                        "pnl_pct": float(row.get("pnl_pct", 0.0)),
+                        "outcome": row.get("outcome", ""),
+                    })
+        except Exception as e:
+            log.warning(f"تعذر قراءة سجل Gist للإحصائيات ({type(e).__name__})")
+    elif os.path.exists(HISTORY_CSV_FILE):
         try:
             with open(HISTORY_CSV_FILE, "r", encoding="utf-8") as f:
                 reader = csv.DictReader(f)
@@ -1051,7 +1139,6 @@ def get_market_regime():
     is_bull_trend = btc_4h_bullish and (btc_1h > -0.3)
     engine_mode = "MOMENTUM" if is_bull_trend else "DIP_HUNTER"
 
-    # يعتمد على الحركة اللحظية (آخر ساعة) فقط — يتفك الحظر فوراً مع أول ارتداد إيجابي
     defensive = btc_1h_bleeding or eth_1h_bleeding or (btc_1h <= -0.5)
     market_shock_pause = (
         stablecoin_depeg
@@ -1717,6 +1804,79 @@ def monitor_active_trades(state, binance_all, gate_all):
         peak_pnl_pct = ((highest_price - entry) / entry) * 100.0
         opened_ts = int(tr.get("opened_ts", now_ts))
 
+        # 1. تحديث الأهداف وتأمين الوقف مع سقف أمان يمنع رفع SL فوق السعر الحالي cur
+        tp1_dist = tp1 - entry
+        be_trigger = entry + (tp1_dist * 0.65)
+        new_sl = sl
+        step_msg = None
+        max_allowed_sl = format_price_smart(cur * 0.994)
+
+        if highest_price >= tp2:
+            was_tp2 = tr.get("tp2_hit", False)
+            tr["tp2_hit"] = True
+            tr["tp1_hit"] = True
+            tr["be_hit"] = True
+            lock_75_pct = format_price_smart(entry + ((highest_price - entry) * 0.75))
+            tight_trail = format_price_smart(highest_price * 0.987)
+            raw_candidate = max(sl, lock_75_pct, tight_trail, format_price_smart(tp1))
+            candidate_sl = min(raw_candidate, max_allowed_sl)
+            if candidate_sl > sl * 1.002 and candidate_sl < cur:
+                new_sl = candidate_sl
+                tr["sl"] = new_sl
+                if not was_tp2:
+                    step_msg = (
+                        f"🚀 <b>اختراق الهدف الثاني (TP2) — تفعيل وضع ركوب القمة لـ {base}/USDT ({exch})!</b>\n"
+                        f"• السعر الحالي: <code>{cur}</code> (<b>{pnl_pct:+.2f}%</b> | القمة: <code>{highest_price}</code>)\n"
+                        f"• 🛡️ تم قفل الربح عند: <code>{new_sl}</code> (<b>+{((new_sl - entry) / entry) * 100.0:.2f}%</b>) ومواصلة الصعود!"
+                    )
+                else:
+                    step_msg = (
+                        f"🌊 <b>قمة جديدة ورفع قفل الأرباح — {base}/USDT ({exch})</b>\n"
+                        f"• السعر الحالي: <code>{cur}</code> (<b>{pnl_pct:+.2f}%</b> | القمة: <code>{highest_price}</code>)\n"
+                        f"• 🛡️ الوقف المؤمّن الجديد: <code>{new_sl}</code> (<b>+{((new_sl - entry) / entry) * 100.0:.2f}%</b>)"
+                    )
+
+        elif highest_price >= tp1:
+            was_tp1 = tr.get("tp1_hit", False)
+            tr["tp1_hit"] = True
+            tr["be_hit"] = True
+            min_tp1_lock = format_price_smart(entry + (tp1_dist * 0.52))
+            peak_65_lock = format_price_smart(entry + ((highest_price - entry) * 0.65))
+            raw_candidate = max(sl, min_tp1_lock, peak_65_lock)
+            candidate_sl = min(raw_candidate, max_allowed_sl)
+            if candidate_sl > sl * 1.002 and candidate_sl < cur:
+                new_sl = candidate_sl
+                tr["sl"] = new_sl
+                locked_gain = ((new_sl - entry) / entry) * 100.0
+                if not was_tp1:
+                    step_msg = (
+                        f"🎯 <b>تحقق الهدف الأول (TP1) — {base}/USDT ({exch})</b>\n"
+                        f"• الدخول: <code>{entry}</code> ← الحالي: <code>{cur}</code> (<b>{pnl_pct:+.2f}%</b>)\n"
+                        f"• 🛡️ تم قفل ربح صافٍ مضمون عند <code>{new_sl}</code> (<b>+{locked_gain:.2f}%</b>) ومواصلة الصعود."
+                    )
+                else:
+                    step_msg = (
+                        f"📈 <b>رفع قفل الأرباح الديناميكي — {base}/USDT ({exch})</b>\n"
+                        f"• الحالي: <code>{cur}</code> (<b>{pnl_pct:+.2f}%</b> | القمة: <code>{highest_price}</code>)\n"
+                        f"• 🛡️ تم رفع الوقف المضمون إلى: <code>{new_sl}</code> (<b>+{locked_gain:.2f}%</b>)"
+                    )
+
+        elif highest_price >= be_trigger and not tr.get("be_hit"):
+            tr["be_hit"] = True
+            be_sl = format_price_smart(entry * 1.003)
+            if be_sl > sl and be_sl < max_allowed_sl:
+                tr["sl"] = be_sl
+                step_msg = (
+                    f"🔒 <b>تأمين مبكر على الدخول (صفقة خالية من المخاطر) — {base}/USDT ({exch})</b>\n"
+                    f"• السعر صعد إلى <code>{highest_price}</code> (<b>+{peak_pnl_pct:.2f}%</b>)\n"
+                    f"• 🛡️ تم رفع الوقف إلى <code>{be_sl}</code> لحماية رأس المال بالكامل."
+                )
+
+        if step_msg:
+            updates.append(step_msg)
+
+        # 2. فحص كسر الوقف النهائي
+        sl = float(tr["sl"])
         if cur <= sl:
             if tr.get("tp2_hit") and pnl_pct > 0.0:
                 outcome = "WIN_WAVE_RIDER"
@@ -1741,73 +1901,6 @@ def monitor_active_trades(state, binance_all, gate_all):
                 state.setdefault("loss_blacklist", {})[base] = now_ts + LOSS_BLACKLIST_SECONDS
             record_trade_outcome(state, tr, outcome, pnl_pct)
             continue
-
-        tp1_dist = tp1 - entry
-        be_trigger = entry + (tp1_dist * 0.65)
-        new_sl = sl
-        step_msg = None
-
-        if highest_price >= tp2:
-            was_tp2 = tr.get("tp2_hit", False)
-            tr["tp2_hit"] = True
-            tr["tp1_hit"] = True
-            tr["be_hit"] = True
-            lock_75_pct = format_price_smart(entry + ((highest_price - entry) * 0.75))
-            tight_trail = format_price_smart(highest_price * 0.987)
-            candidate_sl = max(sl, lock_75_pct, tight_trail, format_price_smart(tp1))
-            if candidate_sl > sl * 1.002:
-                new_sl = candidate_sl
-                tr["sl"] = new_sl
-                if not was_tp2:
-                    step_msg = (
-                        f"🚀 <b>اختراق الهدف الثاني (TP2) — تفعيل وضع ركوب القمة لـ {base}/USDT ({exch})!</b>\n"
-                        f"• السعر الحالي: <code>{cur}</code> (<b>{pnl_pct:+.2f}%</b> | القمة: <code>{highest_price}</code>)\n"
-                        f"• 🛡️ تم قفل الربح عند: <code>{new_sl}</code> (<b>+{((new_sl - entry) / entry) * 100.0:.2f}%</b>) ومواصلة الصعود!"
-                    )
-                else:
-                    step_msg = (
-                        f"🌊 <b>قمة جديدة ورفع قفل الأرباح — {base}/USDT ({exch})</b>\n"
-                        f"• السعر الحالي: <code>{cur}</code> (<b>{pnl_pct:+.2f}%</b> | القمة: <code>{highest_price}</code>)\n"
-                        f"• 🛡️ الوقف المؤمّن الجديد: <code>{new_sl}</code> (<b>+{((new_sl - entry) / entry) * 100.0:.2f}%</b>)"
-                    )
-
-        elif highest_price >= tp1:
-            was_tp1 = tr.get("tp1_hit", False)
-            tr["tp1_hit"] = True
-            tr["be_hit"] = True
-            min_tp1_lock = format_price_smart(entry + (tp1_dist * 0.52))
-            peak_65_lock = format_price_smart(entry + ((highest_price - entry) * 0.65))
-            candidate_sl = max(sl, min_tp1_lock, peak_65_lock)
-            if candidate_sl > sl * 1.002:
-                new_sl = candidate_sl
-                tr["sl"] = new_sl
-                locked_gain = ((new_sl - entry) / entry) * 100.0
-                if not was_tp1:
-                    step_msg = (
-                        f"🎯 <b>تحقق الهدف الأول (TP1) — {base}/USDT ({exch})</b>\n"
-                        f"• الدخول: <code>{entry}</code> ← الحالي: <code>{cur}</code> (<b>{pnl_pct:+.2f}%</b>)\n"
-                        f"• 🛡️ تم قفل ربح صافٍ مضمون عند <code>{new_sl}</code> (<b>+{locked_gain:.2f}%</b>) ومواصلة الصعود."
-                    )
-                else:
-                    step_msg = (
-                        f"📈 <b>رفع قفل الأرباح الديناميكي — {base}/USDT ({exch})</b>\n"
-                        f"• الحالي: <code>{cur}</code> (<b>{pnl_pct:+.2f}%</b> | القمة: <code>{highest_price}</code>)\n"
-                        f"• 🛡️ تم رفع الوقف المضمون إلى: <code>{new_sl}</code> (<b>+{locked_gain:.2f}%</b>)"
-                    )
-
-        elif highest_price >= be_trigger and not tr.get("be_hit"):
-            tr["be_hit"] = True
-            be_sl = format_price_smart(entry * 1.003)
-            if be_sl > sl:
-                tr["sl"] = be_sl
-                step_msg = (
-                    f"🔒 <b>تأمين مبكر على الدخول (صفقة خالية من المخاطر) — {base}/USDT ({exch})</b>\n"
-                    f"• السعر صعد إلى <code>{highest_price}</code> (<b>+{peak_pnl_pct:.2f}%</b>)\n"
-                    f"• 🛡️ تم رفع الوقف إلى <code>{be_sl}</code> لحماية رأس المال بالكامل."
-                )
-
-        if step_msg:
-            updates.append(step_msg)
 
         if (now_ts - opened_ts) >= STALE_TRADE_SECONDS and not tr.get("tp1_hit"):
             outcome = "WIN_TIMEOUT" if pnl_pct > 0.2 else "TIMEOUT_FLAT"
@@ -2022,7 +2115,6 @@ def main():
         or len(state.get("active_trades", [])) >= effective_max_trades
     )
 
-    # درع الأخبار الموثوقة اللحظي: يوقف الشراء فقط إذا ظهر خبر كارثي مع هبوط في الساعة الحالية (1H)
     news_danger, danger_msg = check_trusted_news_danger(latest_news)
     if news_danger and regime["btc_1h"] <= -0.4:
         can_trade = False
@@ -2035,7 +2127,6 @@ def main():
             )
             state["last_trusted_news_alert"] = now_ts
 
-    # تنبيه فك ارتباط عملة مستقرة على المنصة
     if regime.get("depeg_detail"):
         can_trade = False
         last_depeg = int(state.get("last_depeg_alert", 0))
