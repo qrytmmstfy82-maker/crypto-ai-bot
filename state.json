@@ -10,7 +10,7 @@
   "last_gemini_alert_ts": 1795890647,
   "last_trusted_news_alert": 0,
   "last_depeg_alert": 0,
-  "last_signal_created_ts": 1795977020,
+  "last_signal_created_ts": 1795989621,
   "last_tuning_ts": 1795968020,
   "seen_news_links": [
     "https://www.coindesk.com/tech/2026/11/25/solana-developers-move-to-stop-validators-finishing-work-on-blocks-that-already-lost",
@@ -245,11 +245,10 @@
     "PIPPIN": 1795869018,
     "CYS": 1795872620,
     "FIL": 1795890620,
-    "PYTH": 1795903221
+    "PYTH": 1795903221,
+    "HYPE": 1795989621
   },
-  "loss_blacklist": {
-    "PIPPIN": 1795989621
-  },
+  "loss_blacklist": {},
   "shariah_cache": {
     "BEAT": {
       "allowed": true,
@@ -868,7 +867,7 @@
   },
   "strategy_stats": {
     "DIP_HUNTER: Dual-Engine Adaptive Setup": {
-      "wins": 13,
+      "wins": 14,
       "losses": 12
     },
     "DIP_HUNTER: Dual-Engine Adaptive Setup (Dip Hunter)": {
@@ -886,7 +885,7 @@
   },
   "exchange_stats": {
     "Binance": {
-      "wins": 7,
+      "wins": 8,
       "losses": 11
     },
     "Gate.io": {
@@ -1320,33 +1319,45 @@
       "entry_score": 68,
       "closed_at": "2026-11-29 23:30",
       "evaluated": true
-    }
-  ],
-  "active_trades": [
+    },
     {
       "base": "PYTH",
       "exchange": "Binance",
       "strategy": "DIP_HUNTER: Dual-Engine Adaptive Setup",
-      "entry": 0.0453,
-      "highest_price": 0.04713,
-      "tp1": 0.04746,
-      "tp2": 0.04843,
-      "sl": 0.04544,
-      "sl_initial": 0.04376,
-      "atr_val": 0.00044286,
-      "pos_usd": 1000.0,
-      "entry_adx": 24.0,
-      "entry_mfi": 2.6,
+      "tp1_hit": false,
+      "outcome": "WIN_LOCKED",
+      "pnl_pct": 0.31,
       "entry_rsi": 21.2,
       "entry_whale": 52.9,
       "entry_score": 74,
-      "be_hit": true,
+      "closed_at": "2026-11-30 00:00",
+      "evaluated": true
+    }
+  ],
+  "active_trades": [
+    {
+      "base": "HYPE",
+      "exchange": "Binance",
+      "strategy": "MOMENTUM: Dual-Engine Adaptive Setup",
+      "entry": 63.97,
+      "highest_price": 63.97,
+      "tp1": 67.26,
+      "tp2": 68.7405,
+      "sl": 61.62,
+      "sl_initial": 61.62,
+      "atr_val": 1.08214286,
+      "pos_usd": 1000.0,
+      "entry_adx": 25.0,
+      "entry_mfi": 56.8,
+      "entry_rsi": 50.3,
+      "entry_whale": 85.1,
+      "entry_score": 83,
+      "be_hit": false,
       "tp1_hit": false,
       "tp2_hit": false,
-      "whale_warned": true,
-      "opened_ts": 1795903221,
-      "opened_at": "2026-11-29 00:00",
-      "missing_ticks": 0
+      "whale_warned": false,
+      "opened_ts": 1795989621,
+      "opened_at": "2026-11-30 00:00"
     }
   ],
   "pending_scan": [],
