@@ -62,3 +62,4 @@ timestamp,event,base,exchange,strategy,confidence,tech_score,adx,mfi,rsi,taker_b
 2026-11-28 20:30,OPEN,FIL,Gate.io,DIP_HUNTER: Dual-Engine Adaptive Setup,8,68,24.0,11.5,24.4,79.9,0.5024,0.52088,0.5292,0.4892,0.4892,False,,
 2026-11-29 00:00,CLOSE,PIPPIN,Gate.io,DIP_HUNTER: Dual-Engine Adaptive Setup,,83,24.0,42.6,28.2,64.9,0.01682,0.01758,0.01792,0.01628,0.01628,False,LOSS,-3.31
 2026-11-29 00:00,OPEN,PYTH,Binance,DIP_HUNTER: Dual-Engine Adaptive Setup,8,74,24.0,2.6,21.2,52.9,0.0453,0.04746,0.04843,0.04376,0.04376,False,,
+2026-11-29 18:00,CLOSE,CYS,Gate.io,DIP_HUNTER: Dual-Engine Adaptive Setup,,78,24.0,29.4,28.4,60.0,0.04579,0.0482,0.04928,0.04407,0.04754,True,WIN_PROTECTED,3.69
