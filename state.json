@@ -248,7 +248,6 @@
     "PYTH": 1795903221
   },
   "loss_blacklist": {
-    "BAT": 1795959020,
     "MMT": 1795977020,
     "PIPPIN": 1795989621
   },
@@ -1329,10 +1328,10 @@
       "exchange": "Gate.io",
       "strategy": "DIP_HUNTER: Dual-Engine Adaptive Setup",
       "entry": 0.5024,
-      "highest_price": 0.5139,
+      "highest_price": 0.5147,
       "tp1": 0.52088,
       "tp2": 0.5292,
-      "sl": 0.4892,
+      "sl": 0.50391,
       "sl_initial": 0.4892,
       "atr_val": 0.00507857,
       "pos_usd": 1000.0,
@@ -1341,7 +1340,7 @@
       "entry_rsi": 24.4,
       "entry_whale": 79.9,
       "entry_score": 68,
-      "be_hit": false,
+      "be_hit": true,
       "tp1_hit": false,
       "tp2_hit": false,
       "whale_warned": true,
