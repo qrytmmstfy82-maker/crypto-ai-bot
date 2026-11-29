@@ -10,7 +10,7 @@
   "last_gemini_alert_ts": 1795890647,
   "last_trusted_news_alert": 0,
   "last_depeg_alert": 0,
-  "last_signal_created_ts": 1795903221,
+  "last_signal_created_ts": 1795926618,
   "last_tuning_ts": 1795903223,
   "seen_news_links": [
     "https://cointelegraph.com/news/google-wants-make-you-star-your-own-ai-slop-movies?utm_source=rss_feed&utm_medium=rss&utm_campaign=rss_partner_inbound",
@@ -797,9 +797,9 @@
     }
   },
   "tuning": {
-    "min_whale_buy_normal": 55.0,
+    "min_whale_buy_normal": 54.5,
     "min_whale_buy_defensive": 55.0,
-    "max_rsi_dip": 32.0,
+    "max_rsi_dip": 33.0,
     "max_bb_pos_dip": 20.0,
     "max_rsi_mom": 63.0,
     "min_adx_mom": 19.0,
@@ -836,14 +836,14 @@
     }
   },
   "learning_log": [
-    "معايرة هدوء السوق (6س): RSI القاع 31.5→32.5 | الحيتان 54.5%→54.0%",
     "معايرة هدوء السوق (6س): RSI القاع 32.5→33.5 | الحيتان 54.0%→53.5%",
     "نسبة النجاح (50% من 20 صفقات) ← تعديل تلقائي: RSI القاع 33.5→32.0 | حيتان 53.5%→54.5%",
     "معايرة هدوء السوق (6س): RSI القاع 32.0→33.0 | الحيتان 54.5%→54.0%",
     "معايرة هدوء السوق (6س): RSI القاع 33.0→34.0 | الحيتان 54.0%→53.5%",
     "معايرة هدوء السوق (6س): RSI القاع 34.0→35.0 | الحيتان 53.5%→53.0%",
     "نسبة النجاح (45% من 20 صفقات) ← تعديل تلقائي: RSI القاع 35.0→33.5 | حيتان 53.0%→54.0%",
-    "نسبة النجاح (30% من 20 صفقات) ← تعديل تلقائي: RSI القاع 33.5→32.0 | حيتان 54.0%→55.0%"
+    "نسبة النجاح (30% من 20 صفقات) ← تعديل تلقائي: RSI القاع 33.5→32.0 | حيتان 54.0%→55.0%",
+    "معايرة هدوء السوق (6س): RSI القاع 32.0→33.0 | الحيتان 55.0%→54.5%"
   ],
   "past_decisions": [
     {
@@ -1243,7 +1243,7 @@
       "exchange": "Gate.io",
       "strategy": "DIP_HUNTER: Dual-Engine Adaptive Setup",
       "entry": 0.04579,
-      "highest_price": 0.04644,
+      "highest_price": 0.04672,
       "tp1": 0.0482,
       "tp2": 0.04928,
       "sl": 0.04407,
