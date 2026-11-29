@@ -803,6 +803,24 @@
       "project_summary_ar": "بروتوكول لإنشاء شبكة ألياف ضوئية عالمية عالية الأداء لتوزيع البيانات بسرعة فائقة.",
       "reason_ar": "المشروع يركز على تحسين البنية التحتية للشبكات ونقل البيانات، ولا يتضمن أنشطة محرمة كالقمار أو الربا أو المحتوى غير الأخلاقي.",
       "ts": 1795928425
+    },
+    "PROM": {
+      "allowed": true,
+      "verdict": "HALAL",
+      "project_name": "Prom",
+      "sector_ar": "منصات العقود الذكية والبنية التحتية للطبقة الثانية",
+      "project_summary_ar": "مشروع تقني يوفر شبكة طبقة ثانية (Layer 2) معيارية تعتمد على تقنية ZkEVM لتعزيز التوافق والربط بين مختلف سلاسل الكتل.",
+      "reason_ar": "المشروع يركز على البنية التحتية التقنية والربط بين الشبكات (Interoperability) ولا يتضمن في جوهر عمله أنشطة محرمة مثل القمار أو الإقراض الربوي أو المحتوى غير الأخلاقي.",
+      "ts": 1795932026
+    },
+    "EVAA": {
+      "allowed": false,
+      "verdict": "HARAM",
+      "project_name": "EVAA Protocol",
+      "sector_ar": "Decentralized Finance (DeFi), BNB Chain Ecosystem, Lending/Borrowing Protocols",
+      "project_summary_ar": "مشروع EVAA Protocol يرتبط بنشاط (lending/borrowing) المخالف للضوابط الشرعية.",
+      "reason_ar": "تصنيف/وصف المشروع يتضمن (lending/borrowing)",
+      "ts": 1795932043
     }
   },
   "tuning": {
