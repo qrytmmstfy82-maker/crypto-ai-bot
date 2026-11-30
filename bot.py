@@ -2011,6 +2011,16 @@ def monitor_active_trades(state, binance_all, gate_all, market_shock=False):
                     if tight_whale_sl > sl and tight_whale_sl < max_allowed_sl:
                         tr["sl"] = tight_whale_sl
                         whale_sl_note = f"\n• 🛡️ تم رفع الوقف تلقائياً إلى <code>{tight_whale_sl}</code> لحماية 50% من الربح الحالي."
+                elif cur > entry * 1.005:
+                    be_whale_sl = format_price_smart(entry * 1.001)
+                    if be_whale_sl > sl and be_whale_sl < max_allowed_sl:
+                        tr["sl"] = be_whale_sl
+                        whale_sl_note = f"\n• 🛡️ تم تأمين الوقف على نقطة الدخول <code>{be_whale_sl}</code> لحماية رأس المال."
+                elif cur > sl:
+                    mid_defensive_sl = format_price_smart(sl + ((cur - sl) * 0.5))
+                    if mid_defensive_sl > sl and mid_defensive_sl < max_allowed_sl:
+                        tr["sl"] = mid_defensive_sl
+                        whale_sl_note = f"\n• 🛡️ تم تضييق وقف الخسارة دفاعياً إلى <code>{mid_defensive_sl}</code> لتقليل الخسارة المحتملة للنصف."
                 updates.append(
                     f"🐋 <b>تحذير عودة بيع الحيتان — {base}/USDT ({exch})!</b>\n"
                     f"• هبط الشراء الفوري إلى <b>{flow[0]}%</b> مع <b>{flow[1]}</b> أوامر بيع كبيرة!{whale_sl_note}"
