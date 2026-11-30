@@ -121,7 +121,7 @@ SESSION = requests.Session()
 SESSION.trust_env = False
 SESSION.mount("https://", HTTPAdapter(pool_connections=50, pool_maxsize=50, max_retries=2))
 SESSION.mount("http://", HTTPAdapter(pool_connections=10, pool_maxsize=10, max_retries=2))
-SESSION.headers.update({"User-Agent": "SniperV20DualEngine/2.0"})
+SESSION.headers.update({"User-Agent": "SniperV20DualEngine/2.0-Final"})
 GEMINI_CALL_COUNT = 0
 COINGECKO_CACHE = {}
 GIST_CSV_BUFFER = ""
@@ -162,7 +162,7 @@ def default_state():
         "strategy_stats": {},
         "exchange_stats": {"Binance": {"wins": 0, "losses": 0}, "Gate.io": {"wins": 0, "losses": 0}},
         "learning_log": [
-            "ترقية النظام إلى Sniper V20.0: تحصين الذاكرة السحابية، كشف قيعان الشموع، والتوقيت التلقائي."
+            "ترقية النظام إلى Sniper V20.0 Final: تحصين الذاكرة السحابية، كشف قيعان الشموع، وحماية الطوارئ."
         ],
         "past_decisions": [],
         "active_trades": [],
@@ -558,6 +558,21 @@ def build_stats_report(state):
     )
 
 
+def _split_block_safely(block, limit=3900):
+    parts = []
+    cur = ""
+    for line in block.split("\n"):
+        if len(cur) + len(line) + 1 <= limit:
+            cur = f"{cur}\n{line}" if cur else line
+        else:
+            if cur:
+                parts.append(cur)
+            cur = line[:limit]
+    if cur:
+        parts.append(cur)
+    return parts
+
+
 def send_telegram(text):
     if not TELEGRAM_TOKEN or not CHAT_ID:
         return False
@@ -573,8 +588,7 @@ def send_telegram(text):
             if len(block) <= 3900:
                 current = block
             else:
-                for i in range(0, len(block), 3900):
-                    chunks.append(block[i:i + 3900])
+                chunks.extend(_split_block_safely(block, 3900))
                 current = ""
     if current:
         chunks.append(current)
@@ -1095,7 +1109,7 @@ def process_telegram_commands(state, binance_all=None, gate_all=None):
             learn_txt = "\n".join([f"• {html.escape(r)}" for r in state.get("learning_log", [])[-3:]]) or "لم يبدأ التعديل بعد."
             news_status = "مفعّل 🟢 (5 مصادر موثوقة)" if state.get("news_enabled", True) else "متوقف 🔕"
             send_telegram(
-                f"⚡ <b>حالة القناص الهجين — Sniper V20.0 Dual-Engine</b>\n"
+                f"⚡ <b>حالة القناص الهجين — Sniper V20.0 Final</b>\n"
                 f"• الحالة: {'⏸️ متوقف مؤقتاً' if state.get('paused') else '🟢 نشط (درع الأخبار اللحظي + نبض 1H + قفل أرباح)'}\n"
                 f"• الفحص الشرعي التلقائي (CoinGecko + AI): <b>مفعّل تلقائياً 100% 🛡️</b>\n"
                 f"• رادار الأخبار: <b>{news_status}</b>\n"
@@ -1844,7 +1858,7 @@ def check_live_whale_flow_dual(base, exchange):
     return None
 
 
-def monitor_active_trades(state, binance_all, gate_all):
+def monitor_active_trades(state, binance_all, gate_all, market_shock=False):
     active = state.get("active_trades", [])
     if not active:
         return
@@ -1934,14 +1948,15 @@ def monitor_active_trades(state, binance_all, gate_all):
                         f"• 🛡️ تم رفع الوقف المضمون إلى: <code>{new_sl}</code> (<b>+{locked_gain:.2f}%</b>)"
                     )
 
-        elif highest_price >= be_trigger and not tr.get("be_hit"):
+        elif (highest_price >= be_trigger or (market_shock and pnl_pct >= 1.0)) and not tr.get("be_hit"):
             tr["be_hit"] = True
             be_sl = format_price_smart(entry * 1.003)
             if be_sl > sl and be_sl < max_allowed_sl:
                 tr["sl"] = be_sl
+                reason_txt = "بسبب هبوط السوق العام" if (market_shock and highest_price < be_trigger) else f"بعد الصعود إلى {highest_price} (+{peak_pnl_pct:.2f}%)"
                 step_msg = (
                     f"🔒 <b>تأمين مبكر على الدخول (صفقة خالية من المخاطر) — {base}/USDT ({exch})</b>\n"
-                    f"• السعر صعد إلى <code>{highest_price}</code> (<b>+{peak_pnl_pct:.2f}%</b>)\n"
+                    f"• تم التفعيل {reason_txt}\n"
                     f"• 🛡️ تم رفع الوقف إلى <code>{be_sl}</code> لحماية رأس المال بالكامل."
                 )
 
@@ -2176,6 +2191,10 @@ def select_signals_dual_ai(state, regime, candidates):
 def main():
     start_t = time.time()
     state = load_state()
+    if state.get("_gist_load_failed"):
+        log.warning("⏸️ إيقاف هذه الدورة مؤقتاً لتعذر الاتصال بـ Secret Gist لضمان عدم تكرار الصفقات.")
+        return
+
     regime = get_market_regime()
     engine_mode = regime["engine_mode"]
 
@@ -2187,7 +2206,7 @@ def main():
     state["loss_blacklist"] = {k: v for k, v in state.get("loss_blacklist", {}).items() if int(v) > now_ts}
 
     cleanup_non_compliant_active_trades(state, binance_all, gate_all)
-    monitor_active_trades(state, binance_all, gate_all)
+    monitor_active_trades(state, binance_all, gate_all, market_shock=regime["flash_crash_pause"])
     process_telegram_commands(state, binance_all, gate_all)
 
     latest_news = fetch_crypto_news(max_age_minutes=45)
@@ -2431,7 +2450,7 @@ def main():
         if tp1 > max_allowed_tp1:
             tp1 = max_allowed_tp1
 
-        min_req_tp2 = format_price_smart(entry_high + ((tp1 - entry_high) * 1.40))
+        min_req_tp2 = format_price_smart(max(entry_high + ((tp1 - entry_high) * 1.40), tp1 * 1.025))
         if tp2 < min_req_tp2:
             tp2 = min_req_tp2
 
