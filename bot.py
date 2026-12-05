@@ -203,7 +203,7 @@ def default_state():
         "strategy_stats": {},
         "exchange_stats": {"Binance": {"wins": 0, "losses": 0}, "Gate.io": {"wins": 0, "losses": 0}},
         "learning_log": [
-            "ترقية النظام إلى Sniper V22.4: درع الانهيار اليومي (Daily Crash Shield) + حظر bStocks + تأمين الدخول المبكر (+2.0%) في DIP_HUNTER."
+            "ترقية النظام إلى Sniper V22.4: درع الانهيار اليومي (Daily Crash Shield) + حظر bStocks + قفل التعادل الحقيقي الصارم."
         ],
         "past_decisions": [],
         "active_trades": [],
@@ -1265,13 +1265,13 @@ def process_telegram_commands(state, binance_all=None, gate_all=None):
             news_status = "مفعّل 🟢 (5 مصادر موثوقة)" if state.get("news_enabled", True) else "متوقف 🔕"
             send_telegram(
                 f"⚡ <b>حالة القناص الهجين — Sniper V22.4 Hardened</b>\n"
-                f"• الحالة: {'⏸️ متوقف مؤقتاً' if state.get('paused') else '🟢 نشط يومياً (درع الانهيار اليومي + حظر bStocks + سُلّم الأرباح)'}\n"
+                f"• الحالة: {'⏸️ متوقف مؤقتاً' if state.get('paused') else '🟢 نشط يومياً (درع الانهيار اليومي + حظر bStocks + قفل التعادل الحقيقي)'}\n"
                 f"• الفحص الشرعي التلقائي (CoinGecko + AI): <b>مفعّل تلقائياً 100% 🛡️</b>\n"
                 f"• رادار الأخبار: <b>{news_status}</b>\n"
                 f"• رأس المال: <b>{state.get('capital_usd', DEFAULT_CAPITAL_USD):,.0f}$</b> | المخاطرة: <b>{state.get('risk_pct', RISK_PER_TRADE_PCT)}%</b>\n"
                 f"• الصفقات المفتوحة: <b>{len(active)}</b> (سيولة محجوزة: <b>{total_alloc:,.0f}$</b>)\n"
                 f"⚙️ <b>المعايير الحالية للمحركين:</b>\n"
-                f"• 🧲 محرك القيعان والارتداد السريع: <b>RSI ≤ {t['max_rsi_dip']:.1f}</b> | بولينجر <b>≤ {t['max_bb_pos_dip']:.0f}%</b> (تأمين مبكر +2.0%)\n"
+                f"• 🧲 محرك القيعان والارتداد السريع: <b>RSI ≤ {t['max_rsi_dip']:.1f}</b> | بولينجر <b>≤ {t['max_bb_pos_dip']:.0f}%</b> (تأمين +0.35% بعد صعود +2.0%)\n"
                 f"• 🚀 محرك الزخم (السوق الصاعد): <b>ADX ≥ {t['min_adx_mom']:.0f}</b> | <b>MFI ≥ {t['min_mfi_mom']:.0f}</b> | <b>RSI ≤ {t['max_rsi_mom']:.0f}</b>\n"
                 f"• 🐋 شراء الحيتان (عادي / دفاعي): <b>{t['min_whale_buy_normal']:.1f}%</b> / <b>{t['min_whale_buy_defensive']:.1f}%</b>\n"
                 f"📈 <b>سجل التعلّم الذاتي للبوت:</b>\n{learn_txt}"
@@ -2215,6 +2215,9 @@ def monitor_active_trades(state, binance_all, gate_all, market_shock=False):
         is_dip_trade = str(tr.get("strategy", "")).startswith("DIP_HUNTER")
         be_trigger_pct = 2.0 if is_dip_trade else 2.8
 
+        # الحد الأدنى الصارم للتعادل الحقيقي: سعر الدخول + 0.35% (لتغطية العمولات والانزلاق السعري دون سحب الوقف للخسارة أبداً)
+        be_floor_sl = format_price_smart(entry * (1.0 + ((ROUND_TRIP_FEE_PCT + 0.15) / 100.0)))
+
         tp1_dist = tp1 - entry
         new_sl = sl
         step_msg = None
@@ -2229,7 +2232,7 @@ def monitor_active_trades(state, binance_all, gate_all, market_shock=False):
             tr["be_hit"] = True
             lock_75_pct = format_price_smart(entry + ((highest_price - entry) * 0.75))
             atr_trail = format_price_smart(highest_price - (atr_val * 1.25))
-            raw_candidate = max(sl, lock_75_pct, atr_trail, format_price_smart(tp1))
+            raw_candidate = max(sl, be_floor_sl, lock_75_pct, atr_trail, format_price_smart(tp1))
             candidate_sl = min(raw_candidate, max_allowed_sl)
             if candidate_sl > sl * 1.003 and candidate_sl < cur:
                 new_sl = candidate_sl
@@ -2255,7 +2258,7 @@ def monitor_active_trades(state, binance_all, gate_all, market_shock=False):
             tr["be_hit"] = True
             min_tp1_lock = format_price_smart(entry + (tp1_dist * 0.55))
             peak_65_lock = format_price_smart(entry + ((highest_price - entry) * 0.65))
-            raw_candidate = max(sl, min_tp1_lock, peak_65_lock)
+            raw_candidate = max(sl, be_floor_sl, min_tp1_lock, peak_65_lock)
             candidate_sl = min(raw_candidate, max_allowed_sl)
             if candidate_sl > sl * 1.003 and candidate_sl < cur:
                 new_sl = candidate_sl
@@ -2276,13 +2279,13 @@ def monitor_active_trades(state, binance_all, gate_all, market_shock=False):
 
         # 3. سُلّم قفل الأرباح الوسطى (قبل TP1: صعود +4.5% يقفل +2.2% | صعود +6.0% يقفل +4.0%)
         elif peak_pnl_pct >= 4.5:
-            tr["be_hit"] = True
-            tr["mid_lock_hit"] = True
             target_lock_pct = 4.0 if peak_pnl_pct >= 6.0 else 2.2
             ladder_sl = format_price_smart(entry * (1.0 + (target_lock_pct / 100.0)))
-            safe_ceiling = format_price_smart(cur * 0.992)
-            candidate_sl = min(ladder_sl, safe_ceiling)
-            if candidate_sl > sl * 1.002 and candidate_sl < cur:
+            safe_ceiling = format_price_smart(cur * 0.994)
+            candidate_sl = max(be_floor_sl, min(ladder_sl, safe_ceiling))
+            if candidate_sl > sl * 1.002 and cur >= candidate_sl * 1.003:
+                tr["be_hit"] = True
+                tr["mid_lock_hit"] = True
                 tr["sl"] = candidate_sl
                 locked_gain = ((candidate_sl - entry) / entry) * 100.0
                 step_msg = (
@@ -2291,18 +2294,15 @@ def monitor_active_trades(state, binance_all, gate_all, market_shock=False):
                     f"• 🛡️ تم تأمين ربح مضمون عند <code>{candidate_sl}</code> (<b>+{locked_gain:.2f}%</b>) ومواصلة الصعود نحو الهدف."
                 )
 
-        # 4. مرحلة تأمين الدخول والرسوم (مبكر عند +2.0% لصفقات DIP_HUNTER، وعند +2.8% للزخم)
-        elif peak_pnl_pct >= be_trigger_pct and not tr.get("be_hit"):
-            tr["be_hit"] = True
-            be_sl = format_price_smart(entry * (1.0 + ((ROUND_TRIP_FEE_PCT + 0.15) / 100.0)))
-            safe_ceiling = format_price_smart(cur * 0.992)
-            candidate_sl = min(be_sl, safe_ceiling)
-            if candidate_sl > sl and candidate_sl < cur:
-                tr["sl"] = candidate_sl
+        # 4. مرحلة تأمين الدخول والرسوم الصارمة (مبكر عند +2.0% لصفقات DIP_HUNTER، وعند +2.8% للزخم)
+        elif peak_pnl_pct >= be_trigger_pct and (not tr.get("be_hit") or sl < be_floor_sl):
+            if be_floor_sl > sl and cur >= be_floor_sl * 1.003:
+                tr["be_hit"] = True
+                tr["sl"] = be_floor_sl
                 step_msg = (
                     f"🔒 <b>تأمين الدخول والرسوم — {base}/USDT ({exch})</b>\n"
                     f"• تم التفعيل بعد الصعود إلى <code>{highest_price}</code> (<b>+{peak_pnl_pct:.2f}%</b>)\n"
-                    f"• 🛡️ تم رفع الوقف إلى <code>{candidate_sl}</code> لحماية رأس المال ورسوم المنصة."
+                    f"• 🛡️ تم رفع الوقف إلى <code>{be_floor_sl}</code> (<b>+0.35%</b> فوق الدخول) لحماية رأس المال ورسوم المنصة بالكامل."
                 )
 
         if step_msg:
