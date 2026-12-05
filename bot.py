@@ -191,7 +191,7 @@ def default_state():
         "strategy_stats": {},
         "exchange_stats": {"Binance": {"wins": 0, "losses": 0}, "Gate.io": {"wins": 0, "losses": 0}},
         "learning_log": [
-            "ترقية النظام إلى Sniper V22.3: درع مراقبة USDT + درع الذعر الشديد (F&G ≤ 10) + كاشف الطلبات الوهمية."
+            "ترقية النظام إلى Sniper V22.3: درع مراقبة USDT + درع الذعر الشديد (F&G ≤ 10) + كاشف الطلبات الوهمية + سُلّم قفل الأرباح."
         ],
         "past_decisions": [],
         "active_trades": [],
@@ -1169,7 +1169,16 @@ def process_telegram_commands(state, binance_all=None, gate_all=None):
                     cur_p = cur_info["price"] if cur_info else entry
                     pnl = ((cur_p - entry) / entry) * 100.0
                     icon = "🚀" if tr.get("tp2_hit") else ("🟢" if pnl >= 0 else "🔴")
-                    mode_tag = " [ركوب القمة 🌊]" if tr.get("tp2_hit") else (" [مؤمّنة بربح 🛡️]" if tr.get("tp1_hit") else (" [نقطة الدخول 🔒]" if tr.get("be_hit") else ""))
+                    if tr.get("tp2_hit"):
+                        mode_tag = " [ركوب القمة 🌊]"
+                    elif tr.get("tp1_hit"):
+                        mode_tag = " [مؤمّنة بربح 🛡️]"
+                    elif tr.get("mid_lock_hit"):
+                        mode_tag = " [سُلّم الأرباح 💰]"
+                    elif tr.get("be_hit"):
+                        mode_tag = " [نقطة الدخول 🔒]"
+                    else:
+                        mode_tag = ""
                     t_lines.append(
                         f"{idx}) <b>{b}/USDT ({ex})</b> {icon} <b>{pnl:+.2f}%</b>{mode_tag}\n"
                         f"   • دخول: <code>{entry}</code> | حالي: <code>{cur_p}</code> | أعلى قمة: <code>{tr.get('highest_price', cur_p)}</code>\n"
@@ -1234,7 +1243,7 @@ def process_telegram_commands(state, binance_all=None, gate_all=None):
             news_status = "مفعّل 🟢 (5 مصادر موثوقة)" if state.get("news_enabled", True) else "متوقف 🔕"
             send_telegram(
                 f"⚡ <b>حالة القناص الهجين — Sniper V22.3 Hardened</b>\n"
-                f"• الحالة: {'⏸️ متوقف مؤقتاً' if state.get('paused') else '🟢 نشط يومياً (درع USDT + درع الذعر الشديد + Anti-Spoof)'}\n"
+                f"• الحالة: {'⏸️ متوقف مؤقتاً' if state.get('paused') else '🟢 نشط يومياً (سُلّم الأرباح + درع USDT + درع الذعر + Anti-Spoof)'}\n"
                 f"• الفحص الشرعي التلقائي (CoinGecko + AI): <b>مفعّل تلقائياً 100% 🛡️</b>\n"
                 f"• رادار الأخبار: <b>{news_status}</b>\n"
                 f"• رأس المال: <b>{state.get('capital_usd', DEFAULT_CAPITAL_USD):,.0f}$</b> | المخاطرة: <b>{state.get('risk_pct', RISK_PER_TRADE_PCT)}%</b>\n"
@@ -2156,15 +2165,16 @@ def monitor_active_trades(state, binance_all, gate_all, market_shock=False):
         peak_pnl_pct = ((highest_price - entry) / entry) * 100.0
 
         tp1_dist = tp1 - entry
-        be_trigger = max(entry + (tp1_dist * 0.60), entry + (atr_val * 1.8))
         new_sl = sl
         step_msg = None
         max_allowed_sl = format_price_smart(cur - normal_noise_buffer)
 
+        # 1. مرحلة اختراق الهدف الثاني (TP2) — وضع ركوب القمة
         if highest_price >= tp2:
             was_tp2 = tr.get("tp2_hit", False)
             tr["tp2_hit"] = True
             tr["tp1_hit"] = True
+            tr["mid_lock_hit"] = True
             tr["be_hit"] = True
             lock_75_pct = format_price_smart(entry + ((highest_price - entry) * 0.75))
             atr_trail = format_price_smart(highest_price - (atr_val * 1.25))
@@ -2177,7 +2187,7 @@ def monitor_active_trades(state, binance_all, gate_all, market_shock=False):
                     step_msg = (
                         f"🚀 <b>اختراق الهدف الثاني (TP2) — تفعيل وضع ركوب القمة لـ {base}/USDT ({exch})!</b>\n"
                         f"• السعر الحالي: <code>{cur}</code> (<b>{pnl_pct:+.2f}%</b> | القمة: <code>{highest_price}</code>)\n"
-                        f"• 🛡️ تم قفل الربح عند: <code>{new_sl}</code> (<b>+{((new_sl - entry) / entry) * 100.0:.2f}%</b>) مع ترك مساحة للتذبذب الطبيعي!"
+                        f"• 🛡️ تم قفل الربح عند: <code>{new_sl}</code> (<b>+{((new_sl - entry) / entry) * 100.0:.2f}%</b>)"
                     )
                 else:
                     step_msg = (
@@ -2186,13 +2196,15 @@ def monitor_active_trades(state, binance_all, gate_all, market_shock=False):
                         f"• 🛡️ الوقف المؤمّن الجديد: <code>{new_sl}</code> (<b>+{((new_sl - entry) / entry) * 100.0:.2f}%</b>)"
                     )
 
+        # 2. مرحلة تحقق الهدف الأول (TP1) — قفل 65% من القمة
         elif highest_price >= tp1:
             was_tp1 = tr.get("tp1_hit", False)
             tr["tp1_hit"] = True
+            tr["mid_lock_hit"] = True
             tr["be_hit"] = True
-            min_tp1_lock = format_price_smart(entry + (tp1_dist * 0.50))
-            peak_60_lock = format_price_smart(entry + ((highest_price - entry) * 0.60))
-            raw_candidate = max(sl, min_tp1_lock, peak_60_lock)
+            min_tp1_lock = format_price_smart(entry + (tp1_dist * 0.55))
+            peak_65_lock = format_price_smart(entry + ((highest_price - entry) * 0.65))
+            raw_candidate = max(sl, min_tp1_lock, peak_65_lock)
             candidate_sl = min(raw_candidate, max_allowed_sl)
             if candidate_sl > sl * 1.003 and candidate_sl < cur:
                 new_sl = candidate_sl
@@ -2211,15 +2223,35 @@ def monitor_active_trades(state, binance_all, gate_all, market_shock=False):
                         f"• 🛡️ تم رفع الوقف المضمون إلى: <code>{new_sl}</code> (<b>+{locked_gain:.2f}%</b>)"
                     )
 
-        elif highest_price >= be_trigger and not tr.get("be_hit"):
+        # 3. سُلّم قفل الأرباح الوسطى (قبل TP1: صعود +4.5% يقفل +2.2% | صعود +6.0% يقفل +4.0%)
+        elif peak_pnl_pct >= 4.5:
             tr["be_hit"] = True
-            be_sl = format_price_smart(entry * (1.0 + (ROUND_TRIP_FEE_PCT / 100.0)) + (atr_val * 0.2))
-            if be_sl > sl and be_sl < max_allowed_sl:
-                tr["sl"] = be_sl
+            tr["mid_lock_hit"] = True
+            target_lock_pct = 4.0 if peak_pnl_pct >= 6.0 else 2.2
+            ladder_sl = format_price_smart(entry * (1.0 + (target_lock_pct / 100.0)))
+            safe_ceiling = format_price_smart(cur * 0.992)
+            candidate_sl = min(ladder_sl, safe_ceiling)
+            if candidate_sl > sl * 1.002 and candidate_sl < cur:
+                tr["sl"] = candidate_sl
+                locked_gain = ((candidate_sl - entry) / entry) * 100.0
                 step_msg = (
-                    f"🔒 <b>تأمين الدخول والرسوم بعد تجاوز التذبذب الطبيعي — {base}/USDT ({exch})</b>\n"
+                    f"💰 <b>قفل ربح متدرج (سُلّم الأرباح) — {base}/USDT ({exch})</b>\n"
+                    f"• بعد صعود العملة إلى <code>{highest_price}</code> (<b>+{peak_pnl_pct:.2f}%</b>)\n"
+                    f"• 🛡️ تم تأمين ربح مضمون عند <code>{candidate_sl}</code> (<b>+{locked_gain:.2f}%</b>) ومواصلة الصعود نحو الهدف."
+                )
+
+        # 4. مرحلة تأمين الدخول والرسوم عند +2.8% صعود
+        elif peak_pnl_pct >= 2.8 and not tr.get("be_hit"):
+            tr["be_hit"] = True
+            be_sl = format_price_smart(entry * (1.0 + ((ROUND_TRIP_FEE_PCT + 0.15) / 100.0)))
+            safe_ceiling = format_price_smart(cur * 0.992)
+            candidate_sl = min(be_sl, safe_ceiling)
+            if candidate_sl > sl and candidate_sl < cur:
+                tr["sl"] = candidate_sl
+                step_msg = (
+                    f"🔒 <b>تأمين الدخول والرسوم — {base}/USDT ({exch})</b>\n"
                     f"• تم التفعيل بعد الصعود إلى <code>{highest_price}</code> (<b>+{peak_pnl_pct:.2f}%</b>)\n"
-                    f"• 🛡️ تم رفع الوقف إلى <code>{be_sl}</code> لحماية رأس المال ورسوم المنصة."
+                    f"• 🛡️ تم رفع الوقف إلى <code>{candidate_sl}</code> لحماية رأس المال ورسوم المنصة."
                 )
 
         if step_msg:
@@ -2238,7 +2270,7 @@ def monitor_active_trades(state, binance_all, gate_all, market_shock=False):
                 label = f"ربح مؤمّن بقفل الأرباح (أعلى قمة +{peak_pnl_pct:.1f}%)"
             elif net_pnl > 0.10:
                 outcome = "WIN_LOCKED"
-                label = "خروج بربح صافٍ محمي"
+                label = f"خروج بربح مضمون من سُلّم الأرباح (أعلى قمة +{peak_pnl_pct:.1f}%)"
             elif tr.get("be_hit") or tr.get("tp1_hit"):
                 outcome = "BREAKEVEN_LOCKED"
                 label = "حماية رأس المال والخروج عند التعادل"
@@ -2843,6 +2875,7 @@ def main():
                 "entry_whale": c["taker_buy_pct"],
                 "entry_score": c["score"],
                 "be_hit": False,
+                "mid_lock_hit": False,
                 "tp1_hit": False,
                 "tp2_hit": False,
                 "whale_warned": False,
